@@ -72,7 +72,7 @@ export async function promptBackgroundOnce() {
     await persistSet(askedKey, "1");
     Alert.alert(
       "Run in background?",
-      "Allow SalesTrack to keep running in the background so new lead alerts and reminders reach you even when the app is closed.",
+      "Allow SalesOrbit to keep running in the background so new lead alerts and reminders reach you even when the app is closed.",
       [
         { text: "Not now", style: "cancel" },
         { text: "Allow", onPress: () => void askBackgroundPermission() },

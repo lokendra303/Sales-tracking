@@ -9,6 +9,7 @@ const titles: Record<string, string> = {
   "/beat": "Beat desk",
   "/visit-plan": "Visit plan",
   "/leads": "Pipeline",
+  "/new-leads": "New leads",
   "/visits": "Visit proof",
   "/sales": "Sales book",
   "/map": "Live map",
@@ -27,7 +28,7 @@ export function AppLayout() {
   const platform = isPlatformAdmin(user);
   const title =
     titles[location.pathname] ||
-    (location.pathname.startsWith("/visits/") ? "Visit proof" : "SalesTrack Desk");
+    (location.pathname.startsWith("/visits/") ? "Visit proof" : "SalesOrbit Desk");
 
   async function onLogout() {
     await logout();
@@ -38,9 +39,9 @@ export function AppLayout() {
     <div className="shell">
       <aside className="side">
         <div className="brand">
-          <div className="logo">ST</div>
+          <img className="logo" src="/salesorbit-logo.png" alt="SalesOrbit" />
           <div>
-            <strong>SalesTrack Desk</strong>
+            <strong>SalesOrbit Desk</strong>
             <div className="muted small">{user?.tenant.name}</div>
           </div>
         </div>
@@ -55,6 +56,7 @@ export function AppLayout() {
           {manager ? <NavLink to="/sales">Sales book</NavLink> : null}
           {manager ? <NavLink to="/map">Live map</NavLink> : null}
           {manager ? <NavLink to="/leads">Pipeline</NavLink> : null}
+          {manager ? <NavLink to="/new-leads">New leads</NavLink> : null}
           {manager ? <NavLink to="/reports">Reports</NavLink> : null}
           {platform ? <NavLink to="/registrations">Managers</NavLink> : null}
           {admin || manager ? <NavLink to="/settings">Company</NavLink> : null}

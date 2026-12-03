@@ -16,7 +16,7 @@ export async function ensureGalleryAccess(reason = "attach photos from your gall
   if (current.status === "denied" && current.canAskAgain === false) {
     Alert.alert(
       "Photos & videos access",
-      `SalesTrack needs Photos and videos permission to ${reason}. Turn it on in Settings.`,
+      `SalesOrbit needs Photos and videos permission to ${reason}. Turn it on in Settings.`,
       [
         { text: "Not now", style: "cancel" },
         { text: "Open Settings", onPress: () => void Linking.openSettings() },
@@ -30,7 +30,7 @@ export async function ensureGalleryAccess(reason = "attach photos from your gall
 
   Alert.alert(
     "Permission needed",
-    `Allow Photos and videos so SalesTrack can ${reason}.`,
+    `Allow Photos and videos so SalesOrbit can ${reason}.`,
     next.canAskAgain === false
       ? [
           { text: "Not now", style: "cancel" },

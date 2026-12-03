@@ -1,19 +1,19 @@
 {
   "expo": {
-    "name": "SalesTrack",
-    "slug": "salestrack",
+    "name": "SalesOrbit",
+    "slug": "salesorbit",
     "version": "0.1.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "salestrack",
+    "scheme": "salesorbit",
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.salestrack.app",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
-        "NSPhotoLibraryUsageDescription": "SalesTrack needs access to your photos and videos to attach optional demo and bill images from your gallery.",
-        "NSPhotoLibraryAddUsageDescription": "SalesTrack may save visit photos on this phone when offline."
+        "NSPhotoLibraryUsageDescription": "SalesOrbit needs access to your photos and videos to attach optional demo and bill images from your gallery.",
+        "NSPhotoLibraryAddUsageDescription": "SalesOrbit may save visit photos on this phone when offline."
       }
     },
     "android": {
@@ -35,7 +35,7 @@
         "android.permission.READ_MEDIA_AUDIO"
       ],
       "adaptiveIcon": {
-        "backgroundColor": "#1E3A8A",
+        "backgroundColor": "#F5F7FA",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
@@ -62,14 +62,14 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "SalesTrack uses GPS to check you are at the shop, and to share live location only after you start field work.",
+          "locationWhenInUsePermission": "SalesOrbit uses GPS to check you are at the shop, and to share live location only after you start field work.",
           "isAndroidForegroundServiceEnabled": false
         }
       ],
       [
         "expo-camera",
         {
-          "cameraPermission": "SalesTrack takes a live shop photo now to prove this visit. Gallery upload is off.",
+          "cameraPermission": "SalesOrbit takes a live shop photo now to prove this visit. Gallery upload is off.",
           "microphonePermission": false,
           "recordAudioAndroid": false
         }
@@ -77,8 +77,8 @@
       [
         "expo-image-picker",
         {
-          "cameraPermission": "SalesTrack takes a live place photo to prove this visit.",
-          "photosPermission": "SalesTrack needs access to your photos and videos to attach optional demo and bill images from your gallery."
+          "cameraPermission": "SalesOrbit takes a live place photo to prove this visit.",
+          "photosPermission": "SalesOrbit needs access to your photos and videos to attach optional demo and bill images from your gallery."
         }
       ],
       "./plugins/without-firebase-init.js",
@@ -86,7 +86,7 @@
         "expo-notifications",
         {
           "icon": "./assets/images/android-icon-monochrome.png",
-          "color": "#1E3A8A",
+          "color": "#0B2A4A",
           "enableBackgroundRemoteNotifications": false
         }
       ]

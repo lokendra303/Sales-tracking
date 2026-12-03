@@ -34,6 +34,7 @@ type Lead = {
   name: string;
   phone: string;
   status: string;
+  source?: string;
   approvalStatus?: string;
   createdByName?: string | null;
   assigneeId: number | null;
@@ -43,6 +44,11 @@ type Lead = {
   city: string | null;
   latitude: number | null;
   longitude: number | null;
+  temperature?: string;
+  businessType?: string | null;
+  contactPerson?: string | null;
+  notes?: string | null;
+  createdAt?: string;
   beats?: { id: number; name: string; hq: string | null }[];
 };
 
@@ -53,7 +59,7 @@ function execFromQuery(raw: string | null): ExecValue {
   return id > 0 ? id : "all";
 }
 
-export function LeadsPage() {
+export function LeadsPage({ fieldNew = false }: { fieldNew?: boolean }) {
   const { accessToken } = useAuth();
   const people = useExecutives();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -84,13 +90,16 @@ export function LeadsPage() {
   const [moveOpen, setMoveOpen] = useState(false);
   const geoSeq = useRef(0);
   const addFormRef = useRef<HTMLFormElement>(null);
-  const exec = execFromQuery(searchParams.get("assigneeId"));
+  const exec = fieldNew ? execFromQuery(searchParams.get("addedBy")) : execFromQuery(searchParams.get("assigneeId"));
   const pendingOnly = searchParams.get("approval") === "pending";
 
   function setExec(next: ExecValue) {
     const nextParams = new URLSearchParams(searchParams);
-    if (next === "all") nextParams.delete("assigneeId");
-    else nextParams.set("assigneeId", String(next));
+    const key = fieldNew ? "addedBy" : "assigneeId";
+    const other = fieldNew ? "assigneeId" : "addedBy";
+    nextParams.delete(other);
+    if (next === "all") nextParams.delete(key);
+    else nextParams.set(key, String(next));
     setSearchParams(nextParams, { replace: true });
   }
 
@@ -98,14 +107,14 @@ export function LeadsPage() {
     if (!accessToken) return;
     const assignee =
       exec === "all" ? "" : exec === "unassigned" ? "&assigneeId=unassigned" : `&assigneeId=${exec}`;
-    const queue = pendingOnly ? "&filter=pending" : "";
+    const queue = fieldNew ? "&filter=app-new" : pendingOnly ? "&filter=pending" : "";
     const data = await api<{ leads: Lead[] }>(`/leads?q=${encodeURIComponent(q)}${assignee}${queue}`, { token: accessToken });
     setLeads(data.leads);
   }
 
   useEffect(() => {
     load().catch(() => undefined);
-  }, [accessToken, q, exec, pendingOnly]);
+  }, [accessToken, q, exec, pendingOnly, fieldNew]);
 
   function loadImportPlaces() {
     if (!accessToken) return Promise.resolve();
@@ -115,7 +124,7 @@ export function LeadsPage() {
   }
 
   useEffect(() => {
-    if (!accessToken) return;
+    if (!accessToken || fieldNew) return;
     api<{ id: number; name: string; territory?: string | null; assigneeName: string | null }[]>("/beats", { token: accessToken })
       .then(setBeats)
       .catch(() => setBeats([]));
@@ -123,7 +132,7 @@ export function LeadsPage() {
       .then(setHqs)
       .catch(() => setHqs([]));
     loadImportPlaces();
-  }, [accessToken]);
+  }, [accessToken, fieldNew]);
 
   useEffect(() => {
     if (adding) addFormRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -492,47 +501,59 @@ export function LeadsPage() {
 
   return (
     <div className="page">
-      <p className="kicker">Pipeline</p>
-      <h1>Leads</h1>
+      <p className="kicker">{fieldNew ? "From the phone app" : "Pipeline"}</p>
+      <h1>{fieldNew ? "New leads" : "Leads"}</h1>
       <p className="muted">
-        {leads.length} lead{leads.length === 1 ? "" : "s"}. Import the Excel, choose the headquarters, and the beats are created there with their shops.
+        {fieldNew
+          ? `${leads.length} lead${leads.length === 1 ? "" : "s"} added by salespeople on the phone — every one of them shows here, with or without a beat.`
+          : `${leads.length} lead${leads.length === 1 ? "" : "s"}. Import the Excel, choose the headquarters, and the beats are created there with their shops.`}
       </p>
-      <ExecFilter people={people} value={exec} onChange={setExec} includeUnassigned />
+      <ExecFilter
+        people={people}
+        value={exec}
+        onChange={setExec}
+        includeUnassigned={!fieldNew}
+        allLabel={fieldNew ? "All salespeople" : "All executives"}
+      />
       <div className="toolbar">
         <input className="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or phone" />
-        <button className="btn green" type="button" onClick={() => setAdding((open) => !open)}>
-          {adding ? "Close form" : "Add lead"}
-        </button>
-        <button
-          className="btn blue"
-          type="button"
-          onClick={() => {
-            const nextParams = new URLSearchParams(searchParams);
-            if (pendingOnly) nextParams.delete("approval");
-            else nextParams.set("approval", "pending");
-            setSearchParams(nextParams, { replace: true });
-          }}
-        >
-          {pendingOnly ? "Show all leads" : "Needs approval"}
-        </button>
-        <label className="btn blue file">
-          {busy ? "Working…" : "Import Excel"}
-          <input
-            type="file"
-            accept=".xlsx,.xls,.csv"
-            hidden
-            disabled={busy}
-            onChange={(event) => {
-              onImport(event.target.files?.[0]);
-              event.target.value = "";
-            }}
-          />
-        </label>
+        {!fieldNew ? (
+          <>
+            <button className="btn green" type="button" onClick={() => setAdding((open) => !open)}>
+              {adding ? "Close form" : "Add lead"}
+            </button>
+            <button
+              className="btn blue"
+              type="button"
+              onClick={() => {
+                const nextParams = new URLSearchParams(searchParams);
+                if (pendingOnly) nextParams.delete("approval");
+                else nextParams.set("approval", "pending");
+                setSearchParams(nextParams, { replace: true });
+              }}
+            >
+              {pendingOnly ? "Show all leads" : "Needs approval"}
+            </button>
+            <label className="btn blue file">
+              {busy ? "Working…" : "Import Excel"}
+              <input
+                type="file"
+                accept=".xlsx,.xls,.csv"
+                hidden
+                disabled={busy}
+                onChange={(event) => {
+                  onImport(event.target.files?.[0]);
+                  event.target.value = "";
+                }}
+              />
+            </label>
+          </>
+        ) : null}
       </div>
       {notice ? <p className="muted">{notice}</p> : null}
       {error ? <p className="error">{error}</p> : null}
 
-      {adding ? (
+      {adding && !fieldNew ? (
         <form className="card form wide" ref={addFormRef} onSubmit={onCreate}>
           <div className="grid-2">
             <label>
@@ -610,7 +631,7 @@ export function LeadsPage() {
         </form>
       ) : null}
 
-      {importPlaces.length && !importRows.length ? (
+      {!fieldNew && importPlaces.length && !importRows.length ? (
         <section className="card form wide">
           <div className="toolbar">
             <h2 style={{ margin: 0 }}>Move a wrong group</h2>
@@ -825,11 +846,19 @@ export function LeadsPage() {
                     </strong>
                     <div className="muted">{beatLine}</div>
                     <div className="muted">
-                      {lead.phone ? `${lead.phone} · ` : ""}{placeLine}
+                      {lead.phone ? `${lead.phone} · ` : ""}
+                      {placeLine}
                       {place && lead.mapsLink ? " · Map link" : ""} · {lead.assigneeName || "Unassigned"}
                       {lead.createdByName ? ` · Added by ${lead.createdByName}` : ""}
                       {hasPin ? " · Map pin" : ""}
+                      {fieldNew && lead.contactPerson ? ` · Contact ${lead.contactPerson}` : ""}
+                      {fieldNew && lead.businessType ? ` · ${lead.businessType}` : ""}
+                      {fieldNew && lead.temperature ? ` · ${lead.temperature}` : ""}
+                      {fieldNew && lead.createdAt
+                        ? ` · ${new Date(lead.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}`
+                        : ""}
                     </div>
+                    {fieldNew && lead.notes ? <div className="muted">Notes: {lead.notes}</div> : null}
                   </span>
                 </label>
               </div>
@@ -900,7 +929,15 @@ export function LeadsPage() {
             </article>
           );
         })}
-        {!leads.length ? <p className="muted">No leads match this executive.</p> : null}
+        {!leads.length ? (
+          <p className="muted">
+            {fieldNew
+              ? exec === "all"
+                ? "No salesperson-added leads yet. When a field person adds a shop on the phone, it shows up here."
+                : "No leads added by this salesperson yet. Switch to All salespeople, or open the phone app as that person and add one."
+              : "No leads match this executive."}
+          </p>
+        ) : null}
       </div>
     </div>
   );

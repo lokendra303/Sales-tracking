@@ -33,7 +33,7 @@ type ScreenProps = {
 };
 
 export function Screen({ children, header, scroll = true, keyboard = false, padded = true }: ScreenProps) {
-  const { pagePad, compact } = useLayout();
+  const { pagePad, compact, contentMax, desktop } = useLayout();
   const [kb, setKb] = useState(0);
   const scrollRef = useRef<ScrollView>(null);
 
@@ -76,11 +76,12 @@ export function Screen({ children, header, scroll = true, keyboard = false, padd
 
   const contentStyle = {
     paddingHorizontal: padded ? pagePad : 0,
-    paddingTop: 4,
+    paddingTop: padded ? 4 : 0,
     paddingBottom: (keyboard ? 32 : 36) + (keyboard ? kb : 0),
     gap: compact ? 12 : 14,
     width: "100%" as const,
-    maxWidth: 560,
+    // Inside the desktop phone stage, fill the stage; otherwise cap width.
+    maxWidth: padded ? (desktop ? undefined : contentMax) : undefined,
     alignSelf: "center" as const,
     flexGrow: 1,
   };
@@ -249,7 +250,7 @@ export function PasswordField({
           accessibilityRole="button"
           accessibilityLabel={show ? "Hide password" : "Show password"}
         >
-          <Ionicons name={show ? "eye-off-outline" : "eye-outline"} size={22} color={colors.blue} />
+          <Ionicons name={show ? "eye-off-outline" : "eye-outline"} size={22} color={colors.cyan} />
         </Pressable>
       }
     />
@@ -272,10 +273,10 @@ export function Button({ title, onPress, disabled, loading, tone = "blue", icon,
   const stack = width < 360;
   const columns = width >= 720 ? "23%" : "47%";
   const palette = {
-    blue: { bg: colors.blue, fg: "#fff", border: colors.blue },
+    blue: { bg: colors.ink, fg: "#fff", border: colors.ink },
     green: { bg: colors.green, fg: "#fff", border: colors.green },
     red: { bg: colors.red, fg: "#fff", border: colors.red },
-    outline: { bg: "#fff", fg: colors.blue, border: colors.blue },
+    outline: { bg: "#fff", fg: colors.ink, border: colors.line },
     ghost: { bg: "transparent", fg: colors.red, border: "transparent" },
   }[tone];
 
@@ -584,8 +585,8 @@ const styles = StyleSheet.create({
   inputWrap: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: colors.card,
-    borderWidth: 1,
+    backgroundColor: colors.bg,
+    borderWidth: 1.5,
     borderColor: colors.line,
     borderRadius: radius.md,
     minHeight: 52,
@@ -629,7 +630,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.line,
   },
-  chipOn: { backgroundColor: colors.blue, borderColor: colors.blue },
+  chipOn: { backgroundColor: colors.ink, borderColor: colors.ink },
   chipText: { color: colors.text, fontWeight: "700", fontSize: 13 },
   chipTextOn: { color: "#fff" },
   badge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.pill },
@@ -709,5 +710,5 @@ const styles = StyleSheet.create({
   },
   section: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 6 },
   sectionTitle: { fontSize: 17, fontWeight: "800", color: colors.text },
-  sectionAction: { color: colors.blue, fontWeight: "800", fontSize: 13 },
+  sectionAction: { color: colors.cyan, fontWeight: "800", fontSize: 13 },
 });

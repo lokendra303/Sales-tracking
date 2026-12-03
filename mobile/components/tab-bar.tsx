@@ -1,7 +1,7 @@
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
-import { colors } from "@/lib/theme";
+import { colors, radius, shadow } from "@/lib/theme";
 
 type TabBarProps = {
   state: {
@@ -36,14 +36,14 @@ export function AppTabBar({ state, descriptors, navigation }: TabBarProps) {
   });
 
   return (
-    <View style={[styles.wrap, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+    <View style={[styles.wrap, { paddingBottom: Math.max(insets.bottom, 10) }]}>
       {items.map((route) => {
         const index = state.routes.indexOf(route);
         const focused = state.index === index;
         const { options } = descriptors[route.key];
         const label = options.title ?? route.name;
         const pair = icons[route.name] ?? ["ellipse-outline", "ellipse"];
-        const color = focused ? colors.blue : colors.muted;
+        const color = focused ? colors.ink : colors.muted;
 
         return (
           <Pressable
@@ -63,7 +63,9 @@ export function AppTabBar({ state, descriptors, navigation }: TabBarProps) {
             }}
             style={styles.item}
           >
-            <Ionicons name={focused ? pair[1] : pair[0]} size={22} color={color} />
+            <View style={[styles.iconWrap, focused && styles.iconWrapOn]}>
+              <Ionicons name={focused ? pair[1] : pair[0]} size={20} color={color} />
+            </View>
             <Text style={[styles.label, { color, fontSize: labelSize }, focused && styles.labelOn]} numberOfLines={1}>
               {label}
             </Text>
@@ -80,16 +82,23 @@ const styles = StyleSheet.create({
     backgroundColor: "#fff",
     borderTopWidth: 1,
     borderTopColor: colors.line,
-    paddingTop: 10,
-    minHeight: 64,
+    paddingTop: 8,
+    minHeight: 66,
     zIndex: 20,
     elevation: 16,
-    shadowColor: "#0F172A",
-    shadowOpacity: 0.08,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: -4 },
+    ...shadow,
   },
-  item: { flex: 1, alignItems: "center", justifyContent: "center", gap: 3, minHeight: 44 },
+  item: { flex: 1, alignItems: "center", justifyContent: "center", gap: 2, minHeight: 48 },
+  iconWrap: {
+    width: 44,
+    height: 30,
+    borderRadius: radius.pill,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  iconWrapOn: {
+    backgroundColor: colors.cyanSoft,
+  },
   label: { fontSize: 11, fontWeight: "600" },
-  labelOn: { fontWeight: "800" },
+  labelOn: { fontWeight: "800", color: colors.ink },
 });

@@ -1,4 +1,4 @@
-import { persistGet, persistSet } from "./persist";
+import { persistClearPrefix, persistGet, persistSet } from "./persist";
 import { getItem, removeItem, setItem } from "./storage";
 import { Platform } from "react-native";
 
@@ -492,6 +492,9 @@ export async function api<T>(
     }
     if (method === "GET") {
       await persistSet(`cache:${path}`, JSON.stringify(json.data));
+    } else if (path.startsWith("/leads")) {
+      // Drop stale lead GETs so a pin / reassign is not overwritten by an old offline cache.
+      await persistClearPrefix("cache:/leads");
     }
     return json.data;
   } catch (err) {

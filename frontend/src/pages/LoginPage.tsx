@@ -11,7 +11,7 @@ export function LoginPage({ blocked = false }: { blocked?: boolean }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [adminMode, setAdminMode] = useState(false);
-  const [error, setError] = useState(blocked ? "Sales executives use the SalesTrack mobile app." : "");
+  const [error, setError] = useState(blocked ? "Sales executives use the SalesOrbit mobile app." : "");
   const [loading, setLoading] = useState(false);
 
   async function onSubmit(event: FormEvent) {
@@ -32,11 +32,11 @@ export function LoginPage({ blocked = false }: { blocked?: boolean }) {
     <div className="login">
       <section className="login-brand">
         <div>
-          <div className="login-mark">ST</div>
+          <img className="login-mark" src="/salesorbit-logo.png" alt="SalesOrbit" />
           <p className="kicker" style={{ marginTop: 28 }}>
             Manager & admin
           </p>
-          <h1>SalesTrack Desk</h1>
+          <h1>SalesOrbit Desk</h1>
           <p>See the team, confirm visit photos, and plan tomorrow’s beat. The phone is for field work only.</p>
         </div>
         <p className="small">One backend on your server. This portal and the app both talk to it.</p>
@@ -47,7 +47,7 @@ export function LoginPage({ blocked = false }: { blocked?: boolean }) {
             <>
               <p className="kicker">Phone only</p>
               <h2>This desk is not for sales executives</h2>
-              <p>Field work stays on the SalesTrack app. Same login, different job.</p>
+              <p>Field work stays on the SalesOrbit app. Same login, different job.</p>
               <button
                 type="button"
                 className="btn red"
