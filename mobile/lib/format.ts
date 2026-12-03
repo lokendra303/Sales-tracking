@@ -42,7 +42,7 @@ async function openUrl(url: string) {
   try {
     await Linking.openURL(url);
   } catch {
-    // A missing phone, WhatsApp, or map app must not close SalesTrack.
+    // A missing phone, WhatsApp, or map app must not close SalesOrbit.
   }
 }
 

@@ -81,7 +81,7 @@ export default function NewUserScreen() {
       Alert.alert(
         role === "MANAGER" ? "Desk login saved" : "Employee saved",
         role === "MANAGER"
-          ? `${name.trim()} can sign in on SalesTrack Desk with mobile + password (their own — not yours).`
+          ? `${name.trim()} can sign in on SalesOrbit Desk with mobile + password (their own — not yours).`
           : `${name.trim()} can sign in on the phone with mobile + password.`,
       );
       goBack("/team");

@@ -98,7 +98,7 @@ export async function syncReminders(items: FollowUp[]) {
 
       const when = overdue ? new Date(now + 20_000) : new Date(due);
       const title = overdue ? `Overdue: ${item.name}` : `Follow-up: ${item.name}`;
-      const body = [item.type, item.notes].filter(Boolean).join(" · ") || "Open SalesTrack to call or visit.";
+      const body = [item.type, item.notes].filter(Boolean).join(" · ") || "Open SalesOrbit to call or visit.";
 
       await Notifications.scheduleNotificationAsync({
         identifier: identifierFor(item.id),

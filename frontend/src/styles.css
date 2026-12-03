@@ -68,15 +68,12 @@ a:hover { color: var(--teal-2); }
 .login-brand h1 { color: #fffdf8; font-size: 52px; }
 .login-brand p { color: #d7cbb6; max-width: 420px; }
 .login-mark {
-  width: 64px;
-  height: 64px;
-  border-radius: 8px;
-  background: var(--gold);
-  color: #1c1914;
-  display: grid;
-  place-items: center;
-  font-weight: 800;
-  font-size: 22px;
+  width: 120px;
+  height: 120px;
+  border-radius: 18px;
+  object-fit: contain;
+  background: #fff;
+  display: block;
 }
 .login-panel {
   display: grid;
@@ -90,13 +87,12 @@ a:hover { color: var(--teal-2); }
   width: 40px;
   height: 40px;
   border-radius: 8px;
-  background: var(--gold);
-  color: #1c1914;
-  display: grid;
-  place-items: center;
-  font-weight: 800;
+  object-fit: cover;
+  background: #fff;
+  display: block;
+  flex-shrink: 0;
 }
-.logo.big { width: 64px; height: 64px; font-size: 22px; }
+.logo.big { width: 64px; height: 64px; }
 
 .card {
   background: var(--panel);

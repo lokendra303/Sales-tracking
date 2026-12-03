@@ -59,14 +59,19 @@ export async function listLeads(input: {
   includeCreated?: boolean;
 }) {
   const personId = isManager(input.roles) && typeof input.assigneeId === "number" ? input.assigneeId : undefined;
+  const fieldNew = input.filter === "app-new";
   const managerFilter: Prisma.LeadWhereInput =
     isManager(input.roles) && input.assigneeId === "unassigned"
-      ? { assigneeId: null }
-      : personId && input.includeCreated
-        ? { OR: [{ assigneeId: personId }, { createdById: personId }] }
-        : personId
-          ? { assigneeId: personId }
-          : {};
+      ? fieldNew
+        ? { createdById: null } // unused on New leads; keep shape safe
+        : { assigneeId: null }
+      : personId && fieldNew
+        ? { createdById: personId } // New leads: filter by who added it on the phone
+        : personId && input.includeCreated
+          ? { OR: [{ assigneeId: personId }, { createdById: personId }] }
+          : personId
+            ? { assigneeId: personId }
+            : {};
   const where: Prisma.LeadWhereInput = {
     AND: [
       leadScope(input.tenantId, input.userId, input.roles),
@@ -82,29 +87,44 @@ export async function listLeads(input: {
         : {},
       input.filter === "pending"
         ? { approvalStatus: "PENDING" }
-        : input.filter === "new"
-          ? { status: { in: ["NEW", "ASSIGNED"] }, approvalStatus: "APPROVED" }
-          : input.filter === "follow-up"
-            ? { status: { in: ["CONTACTED", "FOLLOW_UP"] }, approvalStatus: "APPROVED" }
-            : input.filter === "interested"
-              ? { status: { in: ["INTERESTED", "NEGOTIATION"] }, approvalStatus: "APPROVED" }
-              : input.filter === "won"
-                ? { status: "WON" }
-                : input.q
-                  ? {}
-                  : { status: { not: "LOST" }, approvalStatus: { not: "REJECTED" } },
+        : input.filter === "app-new"
+          ? {
+              // Any lead a salesperson added (phone) — beat / pin / status stage does not matter.
+              createdBy: {
+                roles: { some: { role: { code: "SALES_EXECUTIVE" } } },
+                NOT: { roles: { some: { role: { code: { in: ["MANAGER", "ADMIN"] } } } } },
+              },
+              source: { not: "IMPORT" },
+              approvalStatus: { not: "REJECTED" },
+              status: { not: "LOST" },
+            }
+          : input.filter === "new"
+            ? { status: { in: ["NEW", "ASSIGNED"] }, approvalStatus: "APPROVED" }
+            : input.filter === "follow-up"
+              ? { status: { in: ["CONTACTED", "FOLLOW_UP"] }, approvalStatus: "APPROVED" }
+              : input.filter === "interested"
+                ? { status: { in: ["INTERESTED", "NEGOTIATION"] }, approvalStatus: "APPROVED" }
+                : input.filter === "won"
+                  ? { status: "WON" }
+                  : input.q
+                    ? {}
+                    : { status: { not: "LOST" }, approvalStatus: { not: "REJECTED" } },
     ],
   };
 
   const leads = await prisma.lead.findMany({
     where,
     include: leadInclude,
-    orderBy: { updatedAt: "desc" },
+    orderBy: input.filter === "app-new" ? { createdAt: "desc" } : { updatedAt: "desc" },
     take: 500,
   });
 
   let customers: Awaited<ReturnType<typeof listCustomers>> = [];
-  if ((!input.filter || input.filter === "all" || input.filter === "won") && input.assigneeId !== "unassigned") {
+  if (
+    input.filter !== "app-new" &&
+    (!input.filter || input.filter === "all" || input.filter === "won") &&
+    input.assigneeId !== "unassigned"
+  ) {
     customers = await listCustomers({
       tenantId: input.tenantId,
       userId: input.userId,
@@ -114,8 +134,14 @@ export async function listLeads(input: {
     });
   }
 
+  const mapped = leads.map(publicLead);
+  // Pipeline was showing the same shop 2–3 times after Excel re-imports / blanked phones.
+  // Field "New leads" keeps every row so managers can review what the phone added.
+  const collapsed =
+    input.filter === "app-new" || input.filter === "pending" ? mapped : collapsePipelineDuplicates(mapped);
+
   return {
-    leads: leads.map(publicLead),
+    leads: collapsed,
     customers,
   };
 }
@@ -698,15 +724,56 @@ function parseImportRow(raw: Record<string, unknown>, index: number): ParsedImpo
   };
 }
 
-async function markImportDuplicates(tenantId: number, rows: ParsedImportRow[]) {
+function leadNameKey(name: string) {
+  return name.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+/** Prefer one shop card when Excel/manual created the same business more than once. */
+function collapsePipelineDuplicates<
+  T extends {
+    id: number;
+    name: string;
+    phone: string;
+    latitude?: unknown;
+    longitude?: unknown;
+    assigneeId?: number | null;
+    beats?: unknown[];
+    createdAt?: Date;
+  },
+>(leads: T[]): T[] {
+  const best = new Map<string, T>();
+  const score = (lead: T) =>
+    (lead.phone ? 8 : 0) +
+    (lead.latitude != null && lead.longitude != null ? 4 : 0) +
+    ((lead.beats?.length ?? 0) > 0 ? 2 : 0) +
+    (lead.assigneeId != null ? 1 : 0);
+
+  for (const lead of leads) {
+    const phone = lead.phone?.trim();
+    const key = phone ? `p:${phone}` : leadNameKey(lead.name) ? `n:${leadNameKey(lead.name)}` : `id:${lead.id}`;
+    const prev = best.get(key);
+    if (
+      !prev ||
+      score(lead) > score(prev) ||
+      (score(lead) === score(prev) && lead.id > prev.id)
+    ) {
+      best.set(key, lead);
+    }
+  }
+  const kept = new Set([...best.values()].map((lead) => lead.id));
+  return leads.filter((lead) => kept.has(lead.id));
+}
+
+async function markImportDuplicates(_tenantId: number, rows: ParsedImportRow[]) {
+  // Never blank phones — that used to create a second Lead with the same name and no mobile.
   const seen = new Set<string>();
   return rows.map((row) => {
     if (!row.ready || !row.phone) return row;
     if (seen.has(row.phone)) {
       return {
         ...row,
-        phone: "",
-        notes: [`Mobile on sheet: ${row.phone}`, row.notes].filter(Boolean).join("\n"),
+        ready: false,
+        reason: `Same mobile already on this sheet (${row.phone}). Keep one row only.`,
       };
     }
     seen.add(row.phone);
@@ -863,7 +930,7 @@ export async function importLeads(input: {
 
     const bucket = placed.get(beat.id) ?? { phones: new Set<string>(), names: new Set<string>() };
     placed.set(beat.id, bucket);
-    const nameKey = row.name.trim().toLowerCase().replace(/\s+/g, " ");
+    const nameKey = leadNameKey(row.name);
     if ((row.phone && bucket.phones.has(row.phone)) || (nameKey && bucket.names.has(nameKey))) {
       already += 1;
       continue;
@@ -878,32 +945,55 @@ export async function importLeads(input: {
       longitude = found?.lng ?? longitude;
     }
     const assigneeId = beat.assigneeId;
-    if (row.phone) {
-      const existing = await prisma.lead.findFirst({
-        where: { tenantId: input.tenantId, phone: row.phone },
-        select: { id: true, name: true },
+
+    // Reuse one Lead across beats (phone first, then same shop name) — stops Fairy-style triples.
+    let existing =
+      row.phone
+        ? await prisma.lead.findFirst({
+            where: { tenantId: input.tenantId, phone: row.phone },
+            select: { id: true, name: true, latitude: true, longitude: true, mapsLink: true },
+          })
+        : null;
+    if (!existing && nameKey) {
+      existing = await prisma.lead.findFirst({
+        where: { tenantId: input.tenantId, name: row.name.trim() },
+        select: { id: true, name: true, latitude: true, longitude: true, mapsLink: true },
+        orderBy: { updatedAt: "desc" },
       });
-      if (existing) {
-        if (!sequence.has(beat.id)) {
-          const last = await prisma.beatMember.findFirst({
-            where: { beatId: beat.id },
-            orderBy: { sequence: "desc" },
-          });
-          sequence.set(beat.id, last?.sequence ?? 0);
-        }
-        const next = (sequence.get(beat.id) ?? 0) + 1;
-        sequence.set(beat.id, next);
+    }
+    if (existing) {
+      if (!sequence.has(beat.id)) {
+        const last = await prisma.beatMember.findFirst({
+          where: { beatId: beat.id },
+          orderBy: { sequence: "desc" },
+        });
+        sequence.set(beat.id, last?.sequence ?? 0);
+      }
+      const next = (sequence.get(beat.id) ?? 0) + 1;
+      sequence.set(beat.id, next);
+      const alreadyOnBeat = await prisma.beatMember.findFirst({
+        where: { beatId: beat.id, leadId: existing.id },
+        select: { id: true },
+      });
+      if (!alreadyOnBeat) {
         await prisma.beatMember.create({
           data: { beatId: beat.id, leadId: existing.id, sequence: next },
         });
-        bucket.phones.add(row.phone);
-        const existingName = existing.name.trim().toLowerCase().replace(/\s+/g, " ");
-        if (existingName) bucket.names.add(existingName);
-        if (nameKey) bucket.names.add(nameKey);
-        created.push(publicLead(await prisma.lead.findFirstOrThrow({ where: { id: existing.id }, include: leadInclude })));
-        continue;
       }
+      if ((existing.latitude == null || existing.longitude == null) && latitude != null && longitude != null) {
+        await prisma.lead.update({
+          where: { id: existing.id },
+          data: { latitude, longitude, mapsLink: place.mapsLink || existing.mapsLink },
+        });
+      }
+      if (row.phone) bucket.phones.add(row.phone);
+      const existingName = leadNameKey(existing.name);
+      if (existingName) bucket.names.add(existingName);
+      if (nameKey) bucket.names.add(nameKey);
+      created.push(publicLead(await prisma.lead.findFirstOrThrow({ where: { id: existing.id }, include: leadInclude })));
+      continue;
     }
+
     const lead = await prisma.lead.create({
       data: {
         tenantId: input.tenantId,
@@ -1101,7 +1191,14 @@ export async function updateLead(
       if (data.mapsLink !== undefined) patch.mapsLink = data.mapsLink?.trim() || null;
     }
   }
-  if (patch.mapsLink && patch.latitude === undefined && patch.longitude === undefined) {
+  // Only geocode from a maps link when this shop has no pin yet — never wipe a GPS pin.
+  if (
+    patch.mapsLink &&
+    patch.latitude === undefined &&
+    patch.longitude === undefined &&
+    current.latitude == null &&
+    current.longitude == null
+  ) {
     const found = await geocodeAddress(patch.mapsLink);
     if (found) {
       patch.latitude = found.lat;
@@ -1177,11 +1274,41 @@ export async function assignLead(
 
   const removedFrom = await syncLeadOutOfConflictingBeats(tenantId, id, assigneeId);
 
+  // Keep GPS pin across reassign. If this row has no pin, copy from a same-phone / same-name twin
+  // (common after Excel created duplicates — new assignee should not re-pin).
+  let pinLat = lead.latitude;
+  let pinLng = lead.longitude;
+  let pinMaps = lead.mapsLink;
+  if (pinLat == null || pinLng == null) {
+    const twin = await prisma.lead.findFirst({
+      where: {
+        tenantId,
+        id: { not: id },
+        latitude: { not: null },
+        longitude: { not: null },
+        OR: [
+          ...(lead.phone ? [{ phone: lead.phone }] : []),
+          { name: lead.name },
+        ],
+      },
+      select: { latitude: true, longitude: true, mapsLink: true },
+      orderBy: { updatedAt: "desc" },
+    });
+    if (twin) {
+      pinLat = twin.latitude;
+      pinLng = twin.longitude;
+      pinMaps = lead.mapsLink || twin.mapsLink;
+    }
+  }
+
   const updated = await prisma.lead.update({
     where: { id },
     data: {
       assigneeId,
       status: assigneeId == null ? lead.status : lead.status === "NEW" ? "ASSIGNED" : lead.status,
+      ...(pinLat != null && pinLng != null
+        ? { latitude: pinLat, longitude: pinLng, mapsLink: pinMaps }
+        : {}),
     },
     include: leadInclude,
   });

@@ -236,7 +236,12 @@ export default function LeadDetailScreen() {
           address: address.trim(),
           mapsLink: mapsLink.trim(),
           city: city.trim(),
-          ...(pin ? { latitude: pin.lat, longitude: pin.lng } : {}),
+          // Always keep an existing map pin unless the user set a new GPS pin.
+          ...(pin
+            ? { latitude: pin.lat, longitude: pin.lng }
+            : lead?.latitude != null && lead?.longitude != null
+              ? { latitude: lead.latitude, longitude: lead.longitude }
+              : {}),
         }),
       });
       setEditing(false);

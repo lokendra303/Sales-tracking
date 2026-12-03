@@ -57,6 +57,7 @@ export function App() {
         <Route path="/beat" element={isManager(user.roles) ? <BeatPage /> : <Navigate to="/" replace />} />
         <Route path="/visit-plan" element={isManager(user.roles) ? <VisitPlanPage /> : <Navigate to="/" replace />} />
         <Route path="/leads" element={isManager(user.roles) ? <LeadsPage /> : <Navigate to="/" replace />} />
+        <Route path="/new-leads" element={isManager(user.roles) ? <LeadsPage fieldNew /> : <Navigate to="/" replace />} />
         <Route path="/leads/:id" element={isManager(user.roles) ? <LeadDetailPage /> : <Navigate to="/" replace />} />
         <Route path="/visits" element={isManager(user.roles) ? <VisitsPage /> : <Navigate to="/" replace />} />
         <Route path="/visits/:id" element={isManager(user.roles) ? <VisitDetailPage /> : <Navigate to="/" replace />} />

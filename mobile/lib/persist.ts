@@ -53,3 +53,27 @@ export async function persistRemove(key: string) {
     // ignore
   }
 }
+
+/** Drop offline GET snapshots whose key starts with prefix (e.g. "cache:/leads"). */
+export async function persistClearPrefix(prefix: string) {
+  try {
+    const fs = await loadFs();
+    if (!fs) return;
+    const dir = root(fs);
+    if (!dir.exists) return;
+    const safePrefix = prefix.replace(/[^a-zA-Z0-9._-]/g, "_");
+    for (const item of dir.list()) {
+      const name = "name" in item ? String(item.name) : "";
+      if (name.startsWith(safePrefix) && name.endsWith(".json")) {
+        try {
+          // @ts-expect-error expo File delete
+          item.delete?.();
+        } catch {
+          /* ignore one file */
+        }
+      }
+    }
+  } catch {
+    // ignore
+  }
+}

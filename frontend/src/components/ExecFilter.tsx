@@ -30,11 +30,13 @@ export function ExecFilter({
   value,
   onChange,
   includeUnassigned = false,
+  allLabel = "All executives",
 }: {
   people: ExecPerson[];
   value: ExecValue;
   onChange: (next: ExecValue) => void;
   includeUnassigned?: boolean;
+  allLabel?: string;
 }) {
   return (
     <select
@@ -48,7 +50,7 @@ export function ExecFilter({
         else onChange(Number(raw));
       }}
     >
-      <option value="all">All executives</option>
+      <option value="all">{allLabel}</option>
       {includeUnassigned ? <option value="unassigned">Unassigned</option> : null}
       {people.map((person) => (
         <option key={person.id} value={person.id}>
