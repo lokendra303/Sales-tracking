@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { router, useFocusEffect, useLocalSearchParams, type Href } from "expo-router";
 import { ActivityIndicator, Alert, Image, Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -16,11 +16,14 @@ import { isOffice, isSales } from "@/lib/roles";
 import { colors, typo } from "@/lib/theme";
 
 export default function LeadDetailScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, edit } = useLocalSearchParams<{ id: string; edit?: string }>();
+  const editLocation = (Array.isArray(edit) ? edit[0] : edit) === "location";
+  const openedLocation = useRef(false);
   const { accessToken, user } = useAuth();
   const reminders = useReminders();
   const [lead, setLead] = useState<Lead | null>(null);
   const [loading, setLoading] = useState(true);
+  const [missing, setMissing] = useState(false);
   const office = isOffice(user?.roles);
   const sales = isSales(user?.roles);
   const { people } = useExecutives();
@@ -47,6 +50,7 @@ export default function LeadDetailScreen() {
   const load = useCallback(async () => {
     if (!accessToken || !id) return;
     setLoading(true);
+    setMissing(false);
     try {
       const next = await api<Lead>(`/leads/${id}`, { token: accessToken });
       setLead(next);
@@ -63,12 +67,17 @@ export default function LeadDetailScreen() {
       setMapsLink(next.mapsLink ?? "");
       setCity(next.city ?? "");
       setPin(next.latitude != null && next.longitude != null ? { lat: next.latitude, lng: next.longitude } : null);
+      if (editLocation && !openedLocation.current) {
+        openedLocation.current = true;
+        setEditing(true);
+      }
     } catch {
       setLead(null);
+      setMissing(true);
     } finally {
       setLoading(false);
     }
-  }, [accessToken, id]);
+  }, [accessToken, id, editLocation]);
 
   useFocusEffect(
     useCallback(() => {
@@ -265,10 +274,25 @@ export default function LeadDetailScreen() {
     load();
   }
 
-  if (loading || !lead) {
+  if (loading) {
     return (
       <Screen header={<ScreenHeader title="Lead" back align="center" fallback="/leads" />}>
         <ActivityIndicator color={colors.blue} />
+      </Screen>
+    );
+  }
+
+  if (!lead) {
+    return (
+      <Screen header={<ScreenHeader title="Lead" back align="center" fallback="/leads" />}>
+        <EmptyState
+          icon="location-outline"
+          text={
+            missing
+              ? "This shop could not be opened. It may no longer be assigned to you."
+              : "This shop could not be opened."
+          }
+        />
       </Screen>
     );
   }

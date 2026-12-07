@@ -98,7 +98,9 @@ export default function HomeScreen() {
               });
               return;
             }
-            setNextStop(beat.stops.find((item) => item.visitStatus !== "COMPLETED") ?? null);
+            setNextStop(
+              beat.stops.find((item) => item.visitOutcome === "LATER" || item.visitStatus !== "COMPLETED") ?? null,
+            );
           })
           .catch(() => undefined);
       }
@@ -139,8 +141,7 @@ export default function HomeScreen() {
         <Card>
           <Text style={styles.cardTitle}>Your day (simple flow)</Text>
           <Text style={typo.muted}>
-            1. Start field work → 2. Open Beat (today’s list) → 3. Check in shop by shop. Leads tab is your full pipeline —
-            not only today.
+            1. Start field work → 2. Open Beat (today’s list) → 3. Check in shop by shop. Leads shows today’s shops, and Upcoming on that screen shows later days.
           </Text>
           <View style={styles.row}>
             <Text style={styles.cardTitle}>Field work</Text>

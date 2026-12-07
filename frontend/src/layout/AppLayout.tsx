@@ -78,7 +78,6 @@ export function AppLayout() {
             <div className="kicker">Desk portal</div>
             <div className="topbar-title">{title}</div>
           </div>
-          <div className="muted small">Same API as the phone · field work stays on mobile</div>
         </header>
         <main className="main">
           <Suspense fallback={<div className="center muted">Loading…</div>}>

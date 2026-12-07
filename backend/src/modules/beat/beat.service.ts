@@ -503,23 +503,16 @@ export async function deleteHqs(tenantId: number, roles: RoleCode[], ids: number
   if (!unique.length) throw badRequest("Select at least one HQ.");
   const found = await prisma.hq.findMany({
     where: { tenantId, id: { in: unique } },
-    select: { id: true, name: true },
+    select: { id: true, name: true, _count: { select: { beats: true } } },
   });
   if (!found.length) throw notFound("Those headquarters were not found.");
+  const occupied = found.filter((hq) => hq._count.beats > 0);
+  if (occupied.length) {
+    const names = occupied.map((hq) => hq.name).join(", ");
+    throw badRequest(`Remove the beats in ${names} before deleting ${occupied.length === 1 ? "that HQ" : "those HQs"}.`);
+  }
   const hqIds = found.map((hq) => hq.id);
-  await prisma.$transaction([
-    ...found.map((hq) =>
-      prisma.beat.updateMany({
-        where: { tenantId, hqId: hq.id, territory: hq.name },
-        data: { territory: null },
-      }),
-    ),
-    prisma.beat.updateMany({
-      where: { tenantId, hqId: { in: hqIds } },
-      data: { hqId: null },
-    }),
-    prisma.hq.deleteMany({ where: { tenantId, id: { in: hqIds } } }),
-  ]);
+  await prisma.hq.deleteMany({ where: { tenantId, id: { in: hqIds } } });
   return { deleted: hqIds.length };
 }
 
@@ -585,8 +578,14 @@ export async function createBeat(input: {
 
 export async function deleteBeat(tenantId: number, roles: RoleCode[], id: number) {
   if (!isManager(roles)) throw forbidden("Only a manager can delete a beat.");
-  const existing = await prisma.beat.findFirst({ where: { id, tenantId }, select: { id: true, name: true } });
+  const existing = await prisma.beat.findFirst({
+    where: { id, tenantId },
+    select: { id: true, name: true, _count: { select: { members: true } } },
+  });
   if (!existing) throw notFound("Beat not found.");
+  if (existing._count.members > 0) {
+    throw badRequest(`Remove the shops from “${existing.name}” before deleting that beat.`);
+  }
   // Delete stops (visits keep working via beatStopId SetNull). Do not leave beatId-null ghosts — they double Visit plan counts.
   await prisma.$transaction([
     prisma.beatMember.deleteMany({ where: { beatId: existing.id } }),
@@ -603,10 +602,15 @@ export async function deleteBeats(tenantId: number, roles: RoleCode[], ids: numb
   if (!unique.length) throw badRequest("Select at least one beat.");
   const found = await prisma.beat.findMany({
     where: { tenantId, id: { in: unique } },
-    select: { id: true },
+    select: { id: true, name: true, _count: { select: { members: true } } },
   });
+  if (!found.length) throw notFound("Those beats were not found.");
+  const occupied = found.filter((beat) => beat._count.members > 0);
+  if (occupied.length) {
+    const names = occupied.map((beat) => beat.name).join(", ");
+    throw badRequest(`Remove the shops from ${names} before deleting ${occupied.length === 1 ? "that beat" : "those beats"}.`);
+  }
   const beatIds = found.map((beat) => beat.id);
-  if (!beatIds.length) throw notFound("Those beats were not found.");
   await prisma.$transaction([
     prisma.beatMember.deleteMany({ where: { beatId: { in: beatIds } } }),
     prisma.beatSchedule.deleteMany({ where: { beatId: { in: beatIds } } }),

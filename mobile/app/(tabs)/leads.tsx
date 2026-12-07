@@ -8,6 +8,7 @@ import {
   Badge,
   Button,
   Card,
+  Chip,
   EmptyState,
   ListScroll,
   Screen,
@@ -16,7 +17,7 @@ import {
 } from "@/components/ui";
 import { useAuth } from "@/lib/auth";
 import { useLayout } from "@/lib/layout";
-import { api, type Customer, type Lead } from "@/lib/api";
+import { api, type BeatToday, type Customer, type Lead, type UpcomingBeatDay, type UpcomingBeats } from "@/lib/api";
 import { leadIsOpen, money, openCall, openNavigate, openWhatsApp, tempColor } from "@/lib/format";
 import { leadStage, sortByStage, stageColors, type LeadStage, type StageBucket } from "@/lib/lead-stage";
 import { isSales } from "@/lib/roles";
@@ -24,6 +25,19 @@ import { colors, radius, shadow } from "@/lib/theme";
 
 type HqFilter = "all" | "none" | string;
 type BeatFilter = "all" | "none" | number;
+
+function formatPlanDay(iso: string) {
+  return new Date(`${iso}T00:00:00`).toLocaleDateString("en-IN", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+  });
+}
+
+function nextPlanDay(lead: Lead, days: UpcomingBeatDay[]) {
+  const ids = new Set((lead.beats ?? []).map((beat) => beat.id));
+  return days.find((day) => ids.has(day.beatId)) ?? null;
+}
 
 function leadBeatLine(lead: Lead) {
   const beats = lead.beats ?? [];
@@ -127,6 +141,10 @@ export default function LeadsScreen() {
   const [beatFilter, setBeatFilter] = useState<BeatFilter>("all");
   const [leads, setLeads] = useState<Lead[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
+  const [todayIds, setTodayIds] = useState<{ leads: Set<number>; customers: Set<number> } | null>(null);
+  const [todayBeatName, setTodayBeatName] = useState<string | null>(null);
+  const [upcomingDays, setUpcomingDays] = useState<UpcomingBeatDay[]>([]);
+  const [scope, setScope] = useState<"today" | "upcoming">("today");
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -148,19 +166,44 @@ export default function LeadsScreen() {
     const assignee =
       !office || exec === "all" ? "" : exec === "unassigned" ? "&assigneeId=unassigned" : `&assigneeId=${exec}`;
     try {
-      const data = await api<{ leads: Lead[]; customers: Customer[] }>(
+      const leadReq = api<{ leads: Lead[]; customers: Customer[] }>(
         `/leads?filter=${serverFilter}&q=${encodeURIComponent(q)}${assignee}`,
         { token: accessToken },
       );
+      const beatReq = sales
+        ? api<BeatToday>("/beat/today", { token: accessToken }).catch(() => null)
+        : Promise.resolve(null);
+      const upcomingReq = sales
+        ? api<UpcomingBeats>("/beat/upcoming?days=30", { token: accessToken }).catch(() => null)
+        : Promise.resolve(null);
+      const [data, beat, upcoming] = await Promise.all([leadReq, beatReq, upcomingReq]);
       setLeads(data.leads);
       setCustomers(serverFilter === "new" || serverFilter === "follow-up" ? [] : data.customers);
+      if (sales && beat) {
+        const leadIds = new Set<number>();
+        const customerIds = new Set<number>();
+        for (const stop of beat.stops) {
+          if (stop.leadId) leadIds.add(stop.leadId);
+          if (stop.customerId) customerIds.add(stop.customerId);
+        }
+        setTodayIds({ leads: leadIds, customers: customerIds });
+        setTodayBeatName(beat.beatName?.trim() || null);
+      } else {
+        setTodayIds(sales ? { leads: new Set(), customers: new Set() } : null);
+        setTodayBeatName(null);
+      }
+      setUpcomingDays(sales ? (upcoming?.days ?? []).filter((day) => day.shops > 0) : []);
     } catch {
       setLeads([]);
       setCustomers([]);
+      if (sales) {
+        setTodayIds({ leads: new Set(), customers: new Set() });
+        setUpcomingDays([]);
+      }
     } finally {
       setLoading(false);
     }
-  }, [accessToken, serverFilter, q, exec, office]);
+  }, [accessToken, serverFilter, q, exec, office, sales]);
 
   useFocusEffect(
     useCallback(() => {
@@ -168,9 +211,24 @@ export default function LeadsScreen() {
     }, [load]),
   );
 
+  const upcomingBeatIds = useMemo(() => new Set(upcomingDays.map((day) => day.beatId)), [upcomingDays]);
+
+  const todayLeads = useMemo(() => {
+    if (!sales || !todayIds) return leads;
+    if (scope === "upcoming") {
+      return leads.filter((lead) => (lead.beats ?? []).some((beat) => upcomingBeatIds.has(beat.id)));
+    }
+    return leads.filter((lead) => todayIds.leads.has(lead.id));
+  }, [leads, sales, todayIds, scope, upcomingBeatIds]);
+
+  const todayCustomers = useMemo(() => {
+    if (!sales || !todayIds) return customers;
+    return customers.filter((customer) => todayIds.customers.has(customer.id));
+  }, [customers, sales, todayIds]);
+
   const hqOptions = useMemo(() => {
     const map = new Map<string, string>();
-    for (const lead of leads) {
+    for (const lead of todayLeads) {
       for (const beat of lead.beats ?? []) {
         const hq = beat.hq?.trim();
         if (!hq) continue;
@@ -179,11 +237,11 @@ export default function LeadsScreen() {
       }
     }
     return [...map.values()].sort((a, b) => a.localeCompare(b));
-  }, [leads]);
+  }, [todayLeads]);
 
   const beatOptions = useMemo(() => {
     const map = new Map<number, { id: number; name: string; hq: string | null }>();
-    for (const lead of leads) {
+    for (const lead of todayLeads) {
       for (const beat of lead.beats ?? []) {
         if (hqFilter !== "all" && hqFilter !== "none") {
           if ((beat.hq ?? "").toLowerCase() !== hqFilter.toLowerCase()) continue;
@@ -193,14 +251,14 @@ export default function LeadsScreen() {
       }
     }
     return [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
-  }, [leads, hqFilter]);
+  }, [todayLeads, hqFilter]);
 
   const rows = useMemo<Row[]>(() => {
     const now = new Date();
-    return leads
+    return todayLeads
       .filter((lead) => matchesBeatFilters(lead, hqFilter, beatFilter))
       .map((lead) => ({ lead, stage: leadStage(lead, now) }));
-  }, [leads, hqFilter, beatFilter]);
+  }, [todayLeads, hqFilter, beatFilter]);
 
   const counts = useMemo(() => {
     const out: Record<StageBucket, number> = { todo: 0, later: 0, done: 0, waiting: 0 };
@@ -232,7 +290,7 @@ export default function LeadsScreen() {
   const visitedToday = rows.filter((row) => row.stage.bucket === "done" && row.stage.rank === 0).length;
   const dayTotal = visitedToday + counts.todo;
   // Managers review leads like the desk; customers stay off this list.
-  const showCustomers = sales && (searching || tab === "done");
+  const showCustomers = sales && scope === "today" && (searching || tab === "done");
 
   return (
     <Screen
@@ -241,8 +299,14 @@ export default function LeadsScreen() {
       padded={false}
       header={
         <ScreenHeader
-          title="Leads"
-          subtitle={`${visible.length} lead${visible.length === 1 ? "" : "s"}`}
+          title={sales ? (scope === "upcoming" ? "Upcoming leads" : "Today's leads") : "Leads"}
+          subtitle={
+            sales
+              ? scope === "upcoming"
+                ? `${visible.length} on upcoming beats`
+                : `${visible.length} on today's beat${todayBeatName ? ` · ${todayBeatName}` : ""}`
+              : `${visible.length} lead${visible.length === 1 ? "" : "s"}`
+          }
           right={
             <Pressable style={styles.add} onPress={() => router.push("/lead/new")} accessibilityLabel="Add lead">
               <Ionicons name="add" size={22} color="#fff" />
@@ -292,7 +356,11 @@ export default function LeadsScreen() {
         </View>
         {sales ? (
           <>
-            {!searching ? (
+            <View style={styles.scopeRow}>
+              <Chip label="Today" on={scope === "today"} onPress={() => setScope("today")} />
+              <Chip label="Upcoming" on={scope === "upcoming"} onPress={() => setScope("upcoming")} />
+            </View>
+            {!searching && scope === "today" ? (
               <View style={styles.progress}>
                 <View style={styles.progressTop}>
                   <Text style={styles.progressTitle}>Today</Text>
@@ -330,7 +398,9 @@ export default function LeadsScreen() {
                 })}
               </View>
             ) : (
-              <Text style={styles.searchNote}>Showing every lead that matches your search.</Text>
+              <Text style={styles.searchNote}>
+                {scope === "upcoming" ? "Search stays on upcoming beats." : "Search stays on today's beat."}
+              </Text>
             )}
           </>
         ) : (
@@ -370,6 +440,7 @@ export default function LeadsScreen() {
             const tone = stageColors[stage.tone];
             const inProgress = lead.lastVisit?.status === "IN_PROGRESS";
             const initial = (lead.name.trim()[0] || "?").toUpperCase();
+            const plan = sales && scope === "upcoming" ? nextPlanDay(lead, upcomingDays) : null;
             return (
               <Card key={`lead-${lead.id}`} style={{ ...styles.leadCard, borderLeftColor: tone.fg }}>
                 <Pressable onPress={() => router.push(`/lead/${lead.id}`)} style={styles.leadBody}>
@@ -397,7 +468,7 @@ export default function LeadsScreen() {
                   </View>
                   <Text style={styles.meta} numberOfLines={1}>
                     {[
-                      leadBeatLine(lead),
+                      plan ? `${formatPlanDay(plan.date)} · ${plan.beatName}` : leadBeatLine(lead),
                       lead.city,
                       lead.phone,
                       lead.productInterest || lead.businessType,
@@ -504,10 +575,10 @@ export default function LeadsScreen() {
               </Card>
             );
           })}
-          {showCustomers && customers.length ? (
+          {showCustomers && todayCustomers.length ? (
             <>
               {sales ? <Text style={styles.section}>Customers</Text> : null}
-              {customers.map((customer) => (
+              {todayCustomers.map((customer) => (
                 <Card key={`cust-${customer.id}`}>
                   <View style={styles.row}>
                     <Text style={styles.name} numberOfLines={2}>
@@ -524,16 +595,22 @@ export default function LeadsScreen() {
               ))}
             </>
           ) : null}
-          {!visible.length && !(showCustomers && customers.length) ? (
+          {!visible.length && !(showCustomers && todayCustomers.length) ? (
             <EmptyState
               icon={sales && tab === "done" ? "checkmark-done-outline" : "briefcase-outline"}
               text={
                 sales
                   ? searching
-                    ? "No lead matches this search."
-                    : leads.length
-                      ? emptyText[tab]
-                      : "No leads assigned to you yet. Add a lead and it appears here right away."
+                    ? scope === "upcoming"
+                      ? "No upcoming lead matches this search."
+                      : "No lead on today's beat matches this search."
+                    : scope === "upcoming"
+                      ? upcomingDays.length
+                        ? emptyText[tab]
+                        : "No upcoming beats yet. When a manager saves future dates, those shops show here."
+                      : !todayIds || (todayIds.leads.size === 0 && todayIds.customers.size === 0)
+                        ? "No shops on today's beat yet. They show here when a manager assigns today's beat."
+                        : emptyText[tab]
                   : filter === "pending"
                     ? "No leads are waiting for approval."
                     : filter === "new"
@@ -564,6 +641,7 @@ const styles = StyleSheet.create({
   },
   pendingText: { flex: 1, color: colors.text, fontWeight: "700", fontSize: 13 },
   menus: { flexDirection: "row", gap: 8, zIndex: 2 },
+  scopeRow: { flexDirection: "row", gap: 8 },
   menu: { flex: 1 },
   menuOpen: { zIndex: 3 },
   menuBtn: {
