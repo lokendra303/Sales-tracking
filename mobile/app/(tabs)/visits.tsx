@@ -27,7 +27,7 @@ function stopBadge(stop: BeatStop, sending: boolean) {
   if (sending) return { label: "Sending", tone: "amber" as const };
   if (stop.visitStatus === "IN_PROGRESS") return { label: "In progress", tone: "blue" as const };
   if (stop.visitStatus === "COMPLETED") {
-    if (stop.visitOutcome === "LATER") return { label: "Do later", tone: "slate" as const };
+    if (stop.visitOutcome === "LATER") return { label: "Do later", tone: "amber" as const };
     if (stop.visitOutcome === "UNAVAILABLE") return { label: "Missed", tone: "amber" as const };
     return { label: "Done", tone: "green" as const };
   }
@@ -422,30 +422,52 @@ export default function VisitsScreen() {
 
               {beat.stops.length ? (
                 <View style={styles.group}>
-                  {beat.stops.map((stop) => {
-                    const lead = stop.leadId ? shopLeads.find((item) => item.id === stop.leadId) ?? null : null;
-                    if (lead) {
-                      return (
-                        <LeadStop
-                          key={`stop-${stop.id ?? stop.leadId}-${stop.sequence}`}
-                          lead={lead}
-                          stop={stop}
-                          beat={beat}
-                          drafts={drafts}
-                          sending={sendingVisit(stop.visitId)}
-                          canStart
-                        />
-                      );
-                    }
+                  {(["later", "open", "done"] as const).map((group) => {
+                    const stops = beat.stops.filter((stop) => {
+                      if (stop.visitOutcome === "LATER") return group === "later";
+                      if (stop.visitStatus === "COMPLETED") return group === "done";
+                      return group === "open";
+                    });
+                    if (!stops.length) return null;
+                    const showHead = beat.stops.some((stop) => stop.visitOutcome === "LATER");
                     return (
-                      <StopOnlyCard
-                        key={`stop-${stop.id ?? stop.customerId}-${stop.sequence}`}
-                        stop={stop}
-                        beat={beat}
-                        drafts={drafts}
-                        sending={sendingVisit(stop.visitId)}
-                        canStart
-                      />
+                      <View key={group} style={styles.group}>
+                        {showHead ? (
+                          <Text style={styles.sectionLabel}>
+                            {group === "later"
+                              ? `Do later · ${stops.length}`
+                              : group === "open"
+                                ? `Still to visit · ${stops.length}`
+                                : `Finished · ${stops.length}`}
+                          </Text>
+                        ) : null}
+                        {stops.map((stop) => {
+                          const lead = stop.leadId ? shopLeads.find((item) => item.id === stop.leadId) ?? null : null;
+                          if (lead) {
+                            return (
+                              <LeadStop
+                                key={`stop-${stop.id ?? stop.leadId}-${stop.sequence}`}
+                                lead={lead}
+                                stop={stop}
+                                beat={beat}
+                                drafts={drafts}
+                                sending={sendingVisit(stop.visitId)}
+                                canStart
+                              />
+                            );
+                          }
+                          return (
+                            <StopOnlyCard
+                              key={`stop-${stop.id ?? stop.customerId}-${stop.sequence}`}
+                              stop={stop}
+                              beat={beat}
+                              drafts={drafts}
+                              sending={sendingVisit(stop.visitId)}
+                              canStart
+                            />
+                          );
+                        })}
+                      </View>
                     );
                   })}
                 </View>

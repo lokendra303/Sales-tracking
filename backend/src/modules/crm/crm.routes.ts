@@ -130,7 +130,6 @@ crmRouter.get(
     const rawAssignee = typeof req.query.assigneeId === "string" ? req.query.assigneeId : undefined;
     const assigneeId =
       rawAssignee === "unassigned" ? "unassigned" : rawAssignee && Number(rawAssignee) > 0 ? Number(rawAssignee) : undefined;
-    const includeCreated = req.query.includeCreated === "1" || req.query.includeCreated === "true";
     const data = await crm.listLeads({
       tenantId: req.auth!.tenantId,
       userId: req.auth!.userId,
@@ -138,7 +137,6 @@ crmRouter.get(
       q,
       filter,
       assigneeId,
-      includeCreated,
     });
     res.json({ success: true, data });
   }),

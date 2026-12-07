@@ -456,11 +456,11 @@ export function KpiTile({
       <Text style={styles.kpiValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
         {value}
       </Text>
-      <Text style={styles.kpiLabel} numberOfLines={1}>
+      <Text style={styles.kpiLabel} numberOfLines={2}>
         {label}
       </Text>
       {hint ? (
-        <Text style={[styles.kpiHint, { color: palette.fg }]} numberOfLines={1}>
+        <Text style={[styles.kpiHint, { color: palette.fg }]} numberOfLines={2}>
           {hint}
         </Text>
       ) : null}

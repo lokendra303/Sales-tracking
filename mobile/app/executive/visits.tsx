@@ -17,7 +17,7 @@ export default function ExecutiveVisitsScreen() {
 
   const load = useCallback(() => {
     if (!accessToken || !id) return;
-    api<{ leads: Lead[] }>(`/leads?filter=all&assigneeId=${id}&includeCreated=1`, { token: accessToken })
+    api<{ leads: Lead[] }>(`/leads?filter=all&assigneeId=${id}`, { token: accessToken })
       .then((data) =>
         setPlaces((data.leads ?? []).map((lead) => ({ leadId: lead.id, beats: lead.beats ?? [] }))),
       )
@@ -35,7 +35,7 @@ export default function ExecutiveVisitsScreen() {
       header={
         <ScreenHeader
           title={`${person}'s visits`}
-          subtitle="Visits they finished, including leads they added"
+          subtitle="Visits on leads assigned to them"
           back
         />
       }

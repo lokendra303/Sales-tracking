@@ -3,7 +3,7 @@ import path from "node:path";
 import { FollowUpType, type RoleCode } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
 import { badRequest, conflict, forbidden, notFound } from "../../lib/errors.js";
-import { isManager } from "../crm/crm.helpers.js";
+import { assignedToUser, isManager } from "../crm/crm.helpers.js";
 import { parseDay } from "../beat/beat.helpers.js";
 import { asNumber, dayBounds, haversineMeters, publicVisit, tomorrowMorning } from "./visits.helpers.js";
 
@@ -22,7 +22,7 @@ function visitScope(tenantId: number, userId: number, roles: RoleCode[]) {
   return { tenantId, userId };
 }
 
-async function loadPlace(input: { tenantId: number; leadId?: number; customerId?: number; beatStopId?: number }) {
+async function loadPlace(input: { tenantId: number; userId: number; leadId?: number; customerId?: number; beatStopId?: number }) {
   let leadId = input.leadId;
   let customerId = input.customerId;
   let beatStopId = input.beatStopId;
@@ -50,6 +50,9 @@ async function loadPlace(input: { tenantId: number; leadId?: number; customerId?
 
   if (leadId && !lead) throw notFound("Lead not found.");
   if (customerId && !customer) throw notFound("Customer not found.");
+  if (!assignedToUser({ lead, customer }, input.userId)) {
+    throw forbidden("This shop is assigned to someone else.");
+  }
 
   const placeLat = asNumber(lead?.latitude ?? customer?.latitude);
   const placeLng = asNumber(lead?.longitude ?? customer?.longitude);
@@ -307,7 +310,7 @@ export async function todayBeat(tenantId: number, userId: number, roles: RoleCod
   const samePlace = (stop: { leadId: number | null; customerId: number | null }) => (visit: { leadId: number | null; customerId: number | null }) =>
     Boolean((stop.leadId && visit.leadId === stop.leadId) || (stop.customerId && visit.customerId === stop.customerId));
 
-  const items = scheduled.stops;
+  const items = scheduled.stops.filter((stop) => assignedToUser(stop, userId));
   const countsAsDone = (visit: { status: string; outcome: string | null }) =>
     visit.status === "IN_PROGRESS" || (visit.status === "COMPLETED" && visit.outcome !== "LATER");
   const visitedOnBeat = items.filter((stop) => todayVisits.some((visit) => countsAsDone(visit) && samePlace(stop)(visit))).length;
@@ -341,7 +344,7 @@ export async function todayBeat(tenantId: number, userId: number, roles: RoleCod
     };
   });
 
-  const beatSize = scheduled.beat?.size ?? rows.length;
+  const beatSize = rows.length;
   return {
     radiusMeters: FINISH_RADIUS_METERS,
     beatId: scheduled.beat?.id ?? null,

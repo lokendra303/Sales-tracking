@@ -65,7 +65,7 @@ export default function ExecutiveLeadsScreen() {
   const load = useCallback(() => {
     if (!accessToken || !id) return;
     setLoading(true);
-    api<{ leads: Lead[] }>(`/leads?filter=all&assigneeId=${id}&includeCreated=1`, { token: accessToken })
+    api<{ leads: Lead[] }>(`/leads?filter=all&assigneeId=${id}`, { token: accessToken })
       .then((data) => setLeads(data.leads ?? []))
       .catch(() => setLeads([]))
       .finally(() => setLoading(false));
@@ -98,7 +98,7 @@ export default function ExecutiveLeadsScreen() {
       header={
         <ScreenHeader
           title={`${person}'s leads`}
-          subtitle={`${leads.length} lead${leads.length === 1 ? "" : "s"} · beats and leads they added`}
+          subtitle={`${leads.length} lead${leads.length === 1 ? "" : "s"} assigned to them`}
           back
         />
       }
@@ -106,7 +106,7 @@ export default function ExecutiveLeadsScreen() {
       {loading ? (
         <ActivityIndicator color={colors.blue} />
       ) : !leads.length ? (
-        <EmptyState icon="briefcase-outline" text={`${person} has no assigned or added leads yet.`} />
+        <EmptyState icon="briefcase-outline" text={`${person} has no leads assigned yet.`} />
       ) : (
         <>
           <View style={styles.menus}>
@@ -118,7 +118,7 @@ export default function ExecutiveLeadsScreen() {
                   id: item.name,
                   label: `${item.name} · ${item.beats.reduce((sum, beat) => sum + beat.leadIds.length, 0)}`,
                 })),
-                ...(added ? [{ id: "No HQ", label: `Added by ${person} · ${added.beats[0]?.leadIds.length ?? 0}` }] : []),
+                ...(added ? [{ id: "No HQ", label: `Not on a beat · ${added.beats[0]?.leadIds.length ?? 0}` }] : []),
               ]}
               onChange={(next) => {
                 setHqPick(next);

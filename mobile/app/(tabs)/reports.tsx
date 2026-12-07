@@ -12,7 +12,7 @@ import { isoDay, money, when } from "@/lib/format";
 import { colors, shadow, typo } from "@/lib/theme";
 
 function FunnelBar({ label, value, max, color }: { label: string; value: number; max: number; color: string }) {
-  const width = max ? Math.max(6, Math.round((value / max) * 100)) : 6;
+  const width = max && value > 0 ? Math.max(4, Math.round((value / max) * 100)) : 0;
   return (
     <View style={styles.funnelRow}>
       <View style={styles.funnelHead}>
@@ -29,7 +29,7 @@ function FunnelBar({ label, value, max, color }: { label: string; value: number;
 type ReportPeriod = "month" | "last" | "custom";
 type Picking = "start" | "end" | null;
 
-const weekDays = ["S", "M", "T", "W", "T", "F", "S"];
+const weekDays = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
 
 function startOfDay(value: Date) {
   const next = new Date(value);
@@ -282,6 +282,7 @@ export default function ReportsScreen() {
   const visitBars = barsFor(range.from, range.to, visitByDay, colors.blue);
   const saleBars = barsFor(range.from, range.to, salesCountByDay, colors.green);
   const chartTrimmed = range.from !== visitBars[0]?.key;
+  const funnelPeak = funnel ? Math.max(funnel.leads, funnel.visited, funnel.sold, 1) : 1;
 
   return (
     <Screen header={<ScreenHeader title={mine ? "My performance" : "Team performance"} subtitle={mine ? "Progress graphs for visits and sales" : "All executives, or pick one"} />}>
@@ -377,7 +378,7 @@ export default function ReportsScreen() {
                   {summary.missed.map((stop, index) => (
                     <View key={`${stop.name}-${index}`} style={[styles.saleRow, index > 0 && styles.divider]}>
                       <Ionicons name="alert-circle-outline" size={18} color={colors.amber} />
-                      <Text style={[styles.name, { flex: 1 }]} numberOfLines={1}>
+                      <Text style={[styles.name, styles.saleName]} numberOfLines={1}>
                         Missed {stop.name}
                       </Text>
                     </View>
@@ -407,9 +408,9 @@ export default function ReportsScreen() {
             <>
               <SectionTitle title={`Funnel · ${rangeTitle}`} />
               <Card>
-                <FunnelBar label="Leads" value={funnel.leads} max={funnel.leads} color={colors.blue} />
-                <FunnelBar label="Visited" value={funnel.visited} max={Math.max(funnel.leads, 1)} color={colors.amber} />
-                <FunnelBar label="Sold" value={funnel.sold} max={Math.max(funnel.leads, 1)} color={colors.green} />
+                <FunnelBar label="Leads" value={funnel.leads} max={funnelPeak} color={colors.blue} />
+                <FunnelBar label="Visited" value={funnel.visited} max={funnelPeak} color={colors.amber} />
+                <FunnelBar label="Sold" value={funnel.sold} max={funnelPeak} color={colors.green} />
                 <Text style={typo.muted}>
                   {funnel.leadToVisitPercent}% lead to visit · {funnel.visitToSalePercent}% visit to sale
                 </Text>
@@ -425,7 +426,7 @@ export default function ReportsScreen() {
                   <View style={styles.saleIcon}>
                     <Ionicons name="cash-outline" size={18} color={colors.green} />
                   </View>
-                  <View style={{ flex: 1 }}>
+                  <View style={styles.saleCopy}>
                     <Text style={styles.name} numberOfLines={1}>
                       {sale.name}
                     </Text>
@@ -449,12 +450,14 @@ export default function ReportsScreen() {
 
 const styles = StyleSheet.create({
   name: { fontWeight: "800", color: colors.text },
-  amount: { fontWeight: "800", color: colors.green, fontSize: 16 },
+  amount: { fontWeight: "800", color: colors.green, fontSize: 16, flexShrink: 0 },
   barBg: { height: 10, backgroundColor: "#EEF2F7", borderRadius: 8, overflow: "hidden" },
   barFill: { height: 10, borderRadius: 8, backgroundColor: colors.green },
   list: { paddingVertical: 4, gap: 0 },
   divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
   saleRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12 },
+  saleCopy: { flex: 1, minWidth: 0 },
+  saleName: { flex: 1, minWidth: 0 },
   saleIcon: { width: 38, height: 38, borderRadius: 13, backgroundColor: colors.greenSoft, alignItems: "center", justifyContent: "center" },
   funnelRow: { gap: 6, marginBottom: 10 },
   funnelHead: { flexDirection: "row", justifyContent: "space-between" },
@@ -486,17 +489,12 @@ const styles = StyleSheet.create({
   },
   menuText: { flex: 1, color: colors.text, fontSize: 14, fontWeight: "500" },
   menuList: {
-    position: "absolute",
-    top: 40,
-    left: 0,
-    right: 0,
+    marginTop: 6,
     backgroundColor: "#fff",
     borderWidth: 1,
     borderColor: colors.line,
     borderRadius: 10,
     overflow: "hidden",
-    zIndex: 4,
-    elevation: 8,
     ...shadow,
   },
   menuItem: { paddingHorizontal: 12, paddingVertical: 10, backgroundColor: "#fff" },
@@ -509,7 +507,7 @@ const styles = StyleSheet.create({
   calArrow: { color: colors.blue, fontSize: 22, fontWeight: "600", paddingHorizontal: 8 },
   calArrowOff: { color: colors.line },
   calGrid: { flexDirection: "row", flexWrap: "wrap" },
-  calWeek: { width: "14.28%", textAlign: "center", color: colors.muted, fontSize: 12, fontWeight: "500", paddingVertical: 4 },
+  calWeek: { width: "14.28%", textAlign: "center", color: colors.muted, fontSize: 10, fontWeight: "600", paddingVertical: 4 },
   calCell: { width: "14.28%", height: 36, alignItems: "center", justifyContent: "center", borderRadius: 8 },
   calCellOn: { backgroundColor: colors.blue },
   calDay: { color: colors.text, fontSize: 14, fontWeight: "500" },

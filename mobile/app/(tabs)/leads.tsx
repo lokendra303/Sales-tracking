@@ -145,6 +145,7 @@ export default function LeadsScreen() {
   const [todayBeatName, setTodayBeatName] = useState<string | null>(null);
   const [upcomingDays, setUpcomingDays] = useState<UpcomingBeatDay[]>([]);
   const [scope, setScope] = useState<"today" | "upcoming">("today");
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -213,13 +214,18 @@ export default function LeadsScreen() {
 
   const upcomingBeatIds = useMemo(() => new Set(upcomingDays.map((day) => day.beatId)), [upcomingDays]);
 
+  const ownLeads = useMemo(() => {
+    if (!sales || !user) return leads;
+    return leads.filter((lead) => lead.assigneeId === user.id);
+  }, [leads, sales, user]);
+
   const todayLeads = useMemo(() => {
-    if (!sales || !todayIds) return leads;
+    if (!sales || !todayIds) return ownLeads;
     if (scope === "upcoming") {
-      return leads.filter((lead) => (lead.beats ?? []).some((beat) => upcomingBeatIds.has(beat.id)));
+      return ownLeads.filter((lead) => (lead.beats ?? []).some((beat) => upcomingBeatIds.has(beat.id)));
     }
-    return leads.filter((lead) => todayIds.leads.has(lead.id));
-  }, [leads, sales, todayIds, scope, upcomingBeatIds]);
+    return ownLeads.filter((lead) => todayIds.leads.has(lead.id));
+  }, [ownLeads, sales, todayIds, scope, upcomingBeatIds]);
 
   const todayCustomers = useMemo(() => {
     if (!sales || !todayIds) return customers;
@@ -288,9 +294,10 @@ export default function LeadsScreen() {
   }, [rows, sales, searching, tab]);
 
   const visitedToday = rows.filter((row) => row.stage.bucket === "done" && row.stage.rank === 0).length;
-  const dayTotal = visitedToday + counts.todo;
   // Managers review leads like the desk; customers stay off this list.
   const showCustomers = sales && scope === "today" && (searching || tab === "done");
+  const filtersActive = hqFilter !== "all" || beatFilter !== "all";
+  const showHqBeat = !sales || filtersOpen || filtersActive;
 
   return (
     <Screen
@@ -303,8 +310,8 @@ export default function LeadsScreen() {
           subtitle={
             sales
               ? scope === "upcoming"
-                ? `${visible.length} on upcoming beats`
-                : `${visible.length} on today's beat${todayBeatName ? ` · ${todayBeatName}` : ""}`
+                ? "Next 30 days"
+                : todayBeatName || "Today's beat"
               : `${visible.length} lead${visible.length === 1 ? "" : "s"}`
           }
           right={
@@ -331,46 +338,45 @@ export default function LeadsScreen() {
           </Pressable>
         ) : null}
         <SearchBox placeholder="Search name or phone" value={q} onChangeText={setQ} onSubmit={load} />
-        <View style={[styles.menus, { zIndex: 3 }]}>
-          <FilterMenu
-            value={hqFilter === "none" ? "none" : hqOptions.some((hq) => hq.toLowerCase() === hqFilter.toLowerCase()) ? hqFilter : "all"}
-            options={[
-              { id: "all", label: "All HQ" },
-              ...hqOptions.map((hq) => ({ id: hq, label: hq })),
-              { id: "none", label: "No HQ" },
-            ]}
-            onChange={(id) => {
-              setHqFilter(id);
-              setBeatFilter("all");
-            }}
-          />
-          <FilterMenu
-            value={beatFilter === "all" || beatFilter === "none" ? beatFilter : String(beatFilter)}
-            options={[
-              { id: "all", label: "All beats" },
-              ...beatOptions.map((beat) => ({ id: String(beat.id), label: beat.name })),
-              { id: "none", label: "No beat" },
-            ]}
-            onChange={(id) => setBeatFilter(id === "all" || id === "none" ? id : Number(id))}
-          />
-        </View>
         {sales ? (
           <>
             <View style={styles.scopeRow}>
               <Chip label="Today" on={scope === "today"} onPress={() => setScope("today")} />
               <Chip label="Upcoming" on={scope === "upcoming"} onPress={() => setScope("upcoming")} />
+              <Chip
+                label={filtersActive ? "Filtered" : "Filter"}
+                on={filtersOpen || filtersActive}
+                onPress={() => setFiltersOpen((open) => !open)}
+              />
+              <Text style={styles.scopeMeta} numberOfLines={1}>
+                {scope === "today"
+                  ? `${visitedToday} done · ${counts.todo} to do`
+                  : `${rows.length} shop${rows.length === 1 ? "" : "s"}`}
+              </Text>
             </View>
-            {!searching && scope === "today" ? (
-              <View style={styles.progress}>
-                <View style={styles.progressTop}>
-                  <Text style={styles.progressTitle}>Today</Text>
-                  <Text style={styles.progressText}>
-                    {visitedToday} done · {counts.todo} to do
-                  </Text>
-                </View>
-                <View style={styles.barBg}>
-                  <View style={[styles.barFill, { width: `${dayTotal ? Math.round((visitedToday / dayTotal) * 100) : 0}%` }]} />
-                </View>
+            {showHqBeat ? (
+              <View style={[styles.menus, { zIndex: 3 }]}>
+                <FilterMenu
+                  value={hqFilter === "none" ? "none" : hqOptions.some((hq) => hq.toLowerCase() === hqFilter.toLowerCase()) ? hqFilter : "all"}
+                  options={[
+                    { id: "all", label: "All HQ" },
+                    ...hqOptions.map((hq) => ({ id: hq, label: hq })),
+                    { id: "none", label: "No HQ" },
+                  ]}
+                  onChange={(id) => {
+                    setHqFilter(id);
+                    setBeatFilter("all");
+                  }}
+                />
+                <FilterMenu
+                  value={beatFilter === "all" || beatFilter === "none" ? beatFilter : String(beatFilter)}
+                  options={[
+                    { id: "all", label: "All beats" },
+                    ...beatOptions.map((beat) => ({ id: String(beat.id), label: beat.name })),
+                    { id: "none", label: "No beat" },
+                  ]}
+                  onChange={(id) => setBeatFilter(id === "all" || id === "none" ? id : Number(id))}
+                />
               </View>
             ) : null}
             {!searching ? (
@@ -405,6 +411,29 @@ export default function LeadsScreen() {
           </>
         ) : (
           <>
+            <View style={[styles.menus, { zIndex: 3 }]}>
+              <FilterMenu
+                value={hqFilter === "none" ? "none" : hqOptions.some((hq) => hq.toLowerCase() === hqFilter.toLowerCase()) ? hqFilter : "all"}
+                options={[
+                  { id: "all", label: "All HQ" },
+                  ...hqOptions.map((hq) => ({ id: hq, label: hq })),
+                  { id: "none", label: "No HQ" },
+                ]}
+                onChange={(id) => {
+                  setHqFilter(id);
+                  setBeatFilter("all");
+                }}
+              />
+              <FilterMenu
+                value={beatFilter === "all" || beatFilter === "none" ? beatFilter : String(beatFilter)}
+                options={[
+                  { id: "all", label: "All beats" },
+                  ...beatOptions.map((beat) => ({ id: String(beat.id), label: beat.name })),
+                  { id: "none", label: "No beat" },
+                ]}
+                onChange={(id) => setBeatFilter(id === "all" || id === "none" ? id : Number(id))}
+              />
+            </View>
             <View style={styles.menus}>
               <FilterMenu
                 value={filter}
@@ -441,6 +470,7 @@ export default function LeadsScreen() {
             const inProgress = lead.lastVisit?.status === "IN_PROGRESS";
             const initial = (lead.name.trim()[0] || "?").toUpperCase();
             const plan = sales && scope === "upcoming" ? nextPlanDay(lead, upcomingDays) : null;
+            const markedLater = stage.label.startsWith("Do later");
             return (
               <Card key={`lead-${lead.id}`} style={{ ...styles.leadCard, borderLeftColor: tone.fg }}>
                 <Pressable onPress={() => router.push(`/lead/${lead.id}`)} style={styles.leadBody}>
@@ -457,6 +487,7 @@ export default function LeadsScreen() {
                           label={temp.label}
                           tone={lead.temperature === "HOT" ? "red" : lead.temperature === "COLD" ? "blue" : "amber"}
                         />
+                        {markedLater ? <Badge label="Do later" tone="amber" /> : null}
                       </View>
                       <View style={styles.stage}>
                         <Ionicons name={stage.icon} size={12} color={tone.fg} />
@@ -626,7 +657,7 @@ export default function LeadsScreen() {
 }
 
 const styles = StyleSheet.create({
-  head: { paddingTop: 8, paddingBottom: 12, gap: 12, zIndex: 4 },
+  head: { paddingTop: 4, paddingBottom: 8, gap: 8, zIndex: 4 },
   add: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.blue, alignItems: "center", justifyContent: "center" },
   pendingBanner: {
     flexDirection: "row",
@@ -641,7 +672,8 @@ const styles = StyleSheet.create({
   },
   pendingText: { flex: 1, color: colors.text, fontWeight: "700", fontSize: 13 },
   menus: { flexDirection: "row", gap: 8, zIndex: 2 },
-  scopeRow: { flexDirection: "row", gap: 8 },
+  scopeRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  scopeMeta: { flex: 1, textAlign: "right", color: colors.muted, fontSize: 12, fontWeight: "600" },
   menu: { flex: 1 },
   menuOpen: { zIndex: 3 },
   menuBtn: {
@@ -673,7 +705,7 @@ const styles = StyleSheet.create({
   menuItemOn: { backgroundColor: "#EEF4FF" },
   menuItemText: { color: colors.text, fontSize: 14, fontWeight: "400" },
   menuItemTextOn: { fontWeight: "600", color: colors.blue },
-  row: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 },
+  row: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" },
   name: { fontSize: 15, fontWeight: "600", color: colors.text, flex: 1, flexShrink: 1 },
   meta: { color: colors.muted, fontSize: 13, fontWeight: "400", lineHeight: 18, flexShrink: 1 },
   leadCard: { borderLeftWidth: 3, overflow: "hidden", padding: 12, gap: 8 },
@@ -695,20 +727,6 @@ const styles = StyleSheet.create({
     maxWidth: "100%",
   },
   stageText: { fontWeight: "400", fontSize: 12, flexShrink: 1 },
-  progress: {
-    backgroundColor: colors.card,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.line,
-    padding: 14,
-    gap: 8,
-    ...shadow,
-  },
-  progressTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  progressTitle: { color: colors.text, fontWeight: "500", fontSize: 14 },
-  progressText: { color: colors.muted, fontWeight: "400", fontSize: 13 },
-  barBg: { height: 8, borderRadius: 8, backgroundColor: "#E5E7EB", overflow: "hidden" },
-  barFill: { height: 8, borderRadius: 8, backgroundColor: colors.green },
   tabs: {
     flexDirection: "row",
     backgroundColor: "#E8EEF6",
@@ -722,7 +740,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 5,
-    minHeight: 40,
+    minHeight: 34,
     borderRadius: radius.pill,
     paddingHorizontal: 4,
   },

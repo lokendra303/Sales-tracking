@@ -2,7 +2,7 @@ import type { RoleCode } from "@prisma/client";
 import * as XLSX from "xlsx";
 import { prisma } from "../../lib/prisma.js";
 import { badRequest, forbidden, notFound } from "../../lib/errors.js";
-import { isManager } from "../crm/crm.helpers.js";
+import { assignedToUser, isManager } from "../crm/crm.helpers.js";
 import { parseDay } from "../beat/beat.helpers.js";
 import { asNumber, dayBounds } from "../visits/visits.helpers.js";
 
@@ -75,7 +75,10 @@ async function missedForUser(tenantId: number, userId: number, start: Date, end:
   const [stops, visits] = await Promise.all([
     prisma.beatStop.findMany({
       where: { tenantId, userId, OR: [{ plannedAt: { gte: start, lte: end } }, { plannedAt: null }] },
-      include: { lead: { select: { name: true, phone: true } }, customer: { select: { name: true, phone: true } } },
+      include: {
+        lead: { select: { name: true, phone: true, assigneeId: true } },
+        customer: { select: { name: true, phone: true, ownerId: true } },
+      },
       orderBy: { sequence: "asc" },
     }),
     prisma.visit.findMany({
@@ -84,22 +87,26 @@ async function missedForUser(tenantId: number, userId: number, start: Date, end:
     }),
   ]);
 
-  let items = stops;
-  if (!items.length) {
-    const leads = await prisma.lead.findMany({
-      where: { tenantId, assigneeId: userId, status: { notIn: ["WON", "LOST"] }, approvalStatus: "APPROVED" },
-      select: { id: true, name: true, phone: true },
-      take: 20,
-    });
-    items = leads.map((lead, index) => ({
-      id: 0,
-      sequence: index + 1,
-      leadId: lead.id,
-      customerId: null,
-      lead,
-      customer: null,
-    })) as typeof stops;
-  }
+  const assigned = stops.filter((stop) => assignedToUser(stop, userId));
+  const items = assigned.length
+    ? assigned.map((stop) => ({
+        leadId: stop.leadId,
+        customerId: stop.customerId,
+        name: stop.lead?.name ?? stop.customer?.name ?? "Stop",
+        phone: stop.lead?.phone ?? stop.customer?.phone ?? null,
+      }))
+    : (
+        await prisma.lead.findMany({
+          where: { tenantId, assigneeId: userId, status: { notIn: ["WON", "LOST"] }, approvalStatus: "APPROVED" },
+          select: { id: true, name: true, phone: true },
+          take: 20,
+        })
+      ).map((lead) => ({
+        leadId: lead.id,
+        customerId: null as number | null,
+        name: lead.name,
+        phone: lead.phone,
+      }));
 
   return items
     .filter(
@@ -110,10 +117,7 @@ async function missedForUser(tenantId: number, userId: number, start: Date, end:
             (stop.customerId && visit.customerId === stop.customerId),
         ),
     )
-    .map((stop) => ({
-      name: stop.lead?.name ?? stop.customer?.name ?? "Stop",
-      phone: stop.lead?.phone ?? stop.customer?.phone ?? null,
-    }));
+    .map((stop) => ({ name: stop.name, phone: stop.phone }));
 }
 
 export async function listTargets(tenantId: number, userId: number, roles: RoleCode[], year: number, month: number) {

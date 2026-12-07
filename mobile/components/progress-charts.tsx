@@ -101,22 +101,27 @@ export function BarChart({
   height?: number;
   emptyText?: string;
 }) {
+  const count = points.length;
+  const dense = count > 12;
+  const labelEvery = count > 24 ? 5 : count > 16 ? 3 : count > 10 ? 2 : 1;
   const max = Math.max(1, ...points.map((p) => p.value));
-  if (!points.length || points.every((p) => p.value === 0)) {
+  if (!count || points.every((p) => p.value === 0)) {
     return <Text style={styles.empty}>{emptyText}</Text>;
   }
 
   return (
-    <View style={[styles.barChart, { height }]}>
-      {points.map((point) => {
-        const h = Math.max(point.value ? 8 : 3, Math.round((point.value / max) * (height - 32)));
+    <View style={[styles.barChart, { height }, dense && styles.barChartDense]}>
+      {points.map((point, index) => {
+        const h = Math.max(point.value ? 6 : 2, Math.round((point.value / max) * (height - 32)));
+        const showLabel = index % labelEvery === 0 || index === count - 1;
         return (
           <View key={point.key} style={styles.barCol}>
-            <Text style={styles.barValue}>{point.value || ""}</Text>
+            <Text style={styles.barValue}>{!dense && point.value ? point.value : ""}</Text>
             <View style={[styles.barTrack, { height: height - 32 }]}>
               <View
                 style={[
                   styles.barFill,
+                  dense && styles.barFillDense,
                   {
                     height: h,
                     backgroundColor: point.color ?? colors.blue,
@@ -124,7 +129,7 @@ export function BarChart({
                 ]}
               />
             </View>
-            <Text style={styles.barLabel} numberOfLines={1}>
+            <Text style={[styles.barLabel, dense && styles.barLabelDense, !showLabel && styles.barLabelHide]} numberOfLines={1}>
               {point.label}
             </Text>
           </View>
@@ -157,7 +162,7 @@ export function MixBar({ slices, title }: { slices: MixSlice[]; title?: string }
         {slices.map((slice) => (
           <View key={slice.key} style={styles.legendItem}>
             <View style={[styles.dot, { backgroundColor: slice.color }]} />
-            <Text style={styles.legendText}>
+            <Text style={styles.legendText} numberOfLines={2}>
               {slice.label} · {slice.value}
               {total ? ` (${Math.round((slice.value / total) * 100)}%)` : ""}
             </Text>
@@ -184,7 +189,7 @@ export function TargetHero({
         <Text style={styles.targetAmount} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.55}>
           {amountLabel}
         </Text>
-        <Text style={styles.targetSub}>{sublabel}</Text>
+        <Text style={styles.targetSub} numberOfLines={2}>{sublabel}</Text>
       </View>
       <ProgressRing
         percent={percent}
@@ -233,11 +238,15 @@ const styles = StyleSheet.create({
   ringLabel: { fontSize: 18, fontWeight: "800", color: colors.text },
   ringSub: { fontSize: 11, fontWeight: "600", color: colors.muted, marginTop: -2 },
   barChart: { flexDirection: "row", alignItems: "flex-end", gap: 6 },
-  barCol: { flex: 1, alignItems: "center", gap: 4 },
+  barChartDense: { gap: 2 },
+  barCol: { flex: 1, minWidth: 0, alignItems: "center", gap: 4 },
   barTrack: { width: "100%", justifyContent: "flex-end", alignItems: "center" },
   barFill: { width: "72%", borderTopLeftRadius: 8, borderTopRightRadius: 8, minHeight: 3 },
+  barFillDense: { width: "100%", borderTopLeftRadius: 3, borderTopRightRadius: 3 },
   barValue: { fontSize: 11, fontWeight: "800", color: colors.text, height: 14 },
   barLabel: { fontSize: 11, fontWeight: "700", color: colors.muted },
+  barLabelDense: { fontSize: 9 },
+  barLabelHide: { opacity: 0 },
   empty: { ...typo.muted, textAlign: "center", paddingVertical: 16 },
   mix: { gap: 10 },
   mixTitle: { fontWeight: "800", color: colors.text, fontSize: 15 },
@@ -250,9 +259,9 @@ const styles = StyleSheet.create({
   },
   mixSeg: { height: 14 },
   legend: { gap: 6 },
-  legendItem: { flexDirection: "row", alignItems: "center", gap: 8 },
-  dot: { width: 8, height: 8, borderRadius: 4 },
-  legendText: { ...typo.muted, fontWeight: "600" },
+  legendItem: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
+  dot: { width: 8, height: 8, borderRadius: 4, marginTop: 5 },
+  legendText: { ...typo.muted, fontWeight: "600", flex: 1 },
   targetHero: {
     borderRadius: radius.lg,
     padding: 18,

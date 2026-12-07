@@ -2,7 +2,7 @@ import type { RoleCode } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
 import { badRequest, forbidden, notFound } from "../../lib/errors.js";
 import { notifyLeadAssigned } from "../../lib/lead-push.js";
-import { isManager } from "../crm/crm.helpers.js";
+import { assignedToUser, isManager } from "../crm/crm.helpers.js";
 import {
   calendarIso,
   calendarToDate,
@@ -224,7 +224,8 @@ export async function listBeat(input: {
   const userId = targetUserId(input.roles, input.userId, input.forUserId);
   const user = await requireSalesUser(input.tenantId, userId);
   const ensured = await ensureScheduledDayStops(input.tenantId, userId, date);
-  const stops = ensured.stops.length ? ensured.stops : await stopsForDay(input.tenantId, userId, date);
+  const loaded = ensured.stops.length ? ensured.stops : await stopsForDay(input.tenantId, userId, date);
+  const stops = loaded.filter((stop) => assignedToUser(stop, userId));
   return {
     date,
     userId,
@@ -912,10 +913,16 @@ export async function listUpcoming(tenantId: number, userId: number, horizonDays
       name: true,
       territory: true,
       planDates: true,
-      _count: { select: { members: true } },
+      members: {
+        select: {
+          lead: { select: { assigneeId: true } },
+          customer: { select: { ownerId: true } },
+        },
+      },
     },
   });
   for (const beat of datedBeats) {
+    const shops = beat.members.filter((member) => assignedToUser(member, userId)).length;
     for (const date of parsePlanDates(beat.planDates)) {
       if (date <= today) continue;
       byDate.set(date, {
@@ -923,7 +930,7 @@ export async function listUpcoming(tenantId: number, userId: number, horizonDays
         beatId: beat.id,
         beatName: beat.name,
         territory: beat.territory,
-        shops: beat._count.members,
+        shops,
       });
     }
   }
@@ -934,7 +941,19 @@ export async function listUpcoming(tenantId: number, userId: number, horizonDays
     const slots = await prisma.beatSchedule.findMany({
       where: { tenantId, userId },
       include: {
-        beat: { select: { id: true, name: true, territory: true, _count: { select: { members: true } } } },
+        beat: {
+          select: {
+            id: true,
+            name: true,
+            territory: true,
+            members: {
+              select: {
+                lead: { select: { assigneeId: true } },
+                customer: { select: { ownerId: true } },
+              },
+            },
+          },
+        },
       },
     });
     const slotByDay = new Map(slots.map((row) => [row.dayIndex, row]));
@@ -952,7 +971,7 @@ export async function listUpcoming(tenantId: number, userId: number, horizonDays
         beatId: slot.beat.id,
         beatName: slot.beat.name,
         territory: slot.beat.territory,
-        shops: slot.beat._count.members,
+        shops: slot.beat.members.filter((member) => assignedToUser(member, userId)).length,
       });
     }
   }

@@ -55,23 +55,17 @@ export async function listLeads(input: {
   q?: string;
   filter?: string;
   assigneeId?: number | "unassigned";
-  /** Also include leads this person created, even when they are not on a beat. */
-  includeCreated?: boolean;
 }) {
   const personId = isManager(input.roles) && typeof input.assigneeId === "number" ? input.assigneeId : undefined;
   const fieldNew = input.filter === "app-new";
   const managerFilter: Prisma.LeadWhereInput =
     isManager(input.roles) && input.assigneeId === "unassigned"
-      ? fieldNew
-        ? { createdById: null } // unused on New leads; keep shape safe
-        : { assigneeId: null }
+      ? { assigneeId: null }
       : personId && fieldNew
-        ? { createdById: personId } // New leads: filter by who added it on the phone
-        : personId && input.includeCreated
-          ? { OR: [{ assigneeId: personId }, { createdById: personId }] }
-          : personId
-            ? { assigneeId: personId }
-            : {};
+        ? { createdById: personId }
+        : personId
+          ? { assigneeId: personId }
+          : {};
   const where: Prisma.LeadWhereInput = {
     AND: [
       leadScope(input.tenantId, input.userId, input.roles),

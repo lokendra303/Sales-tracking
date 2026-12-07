@@ -15,6 +15,19 @@ export function leadScope(tenantId: number, userId: number, roles: RoleCode[]) {
   return { tenantId, assigneeId: userId };
 }
 
+/** Field view: a lead only if it is assigned to this person. A customer-only stop only if they own it. */
+export function assignedToUser(
+  place: {
+    lead?: { assigneeId: number | null } | null;
+    customer?: { ownerId: number | null } | null;
+  },
+  userId: number,
+) {
+  if (place.lead) return place.lead.assigneeId === userId;
+  if (place.customer) return place.customer.ownerId === userId;
+  return false;
+}
+
 export function customerScope(tenantId: number, userId: number, roles: RoleCode[]) {
   if (isManager(roles)) {
     return { tenantId };

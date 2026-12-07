@@ -63,7 +63,7 @@ async function quietRun(readyFlag: string, userId: number) {
 export async function watchAssignedLeads(token: string, userId: number, userName: string) {
   const data = await api<{ leads: Lead[] }>("/leads?filter=all", { token });
   const ownAdded = (lead: Lead) => lead.source === "MANUAL" && lead.createdByName === userName;
-  const mine = data.leads.filter((lead) => lead.assigneeId && !ownAdded(lead));
+  const mine = data.leads.filter((lead) => lead.assigneeId === userId && !ownAdded(lead));
   const seen = await readIds(seenKey);
   const waiting = await readIds(myPendingKey);
   const nowWaiting = new Set(data.leads.filter((lead) => ownAdded(lead) && lead.approvalStatus === "PENDING").map((lead) => lead.id));
