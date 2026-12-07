@@ -149,17 +149,34 @@ export default function BeatDetailScreen() {
     }
   }
 
-  async function removeMember(memberId: number) {
-    if (!accessToken) return;
-    setBusy(true);
-    try {
-      await api(`/beats/members/${memberId}`, { method: "DELETE", token: accessToken });
-      await load();
-    } catch (err) {
-      Alert.alert("Could not remove", err instanceof Error ? err.message : "Try again.");
-    } finally {
-      setBusy(false);
-    }
+  function removeMember(memberId: number) {
+    if (!accessToken || !beat) return;
+    const shop = beat.members.find((item) => item.id === memberId);
+    const name = shop?.name ?? "this shop";
+    Alert.alert(
+      "Remove shop",
+      `Remove “${name}” from this beat? The shop stays in Leads. It is only taken off this beat.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Remove",
+          style: "destructive",
+          onPress: () => {
+            void (async () => {
+              setBusy(true);
+              try {
+                await api(`/beats/members/${memberId}`, { method: "DELETE", token: accessToken });
+                await load();
+              } catch (err) {
+                Alert.alert("Could not remove", err instanceof Error ? err.message : "Try again.");
+              } finally {
+                setBusy(false);
+              }
+            })();
+          },
+        },
+      ],
+    );
   }
 
   async function assignTo(next: number | null) {

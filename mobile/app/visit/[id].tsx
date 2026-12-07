@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { LiveCamera } from "@/components/live-camera";
+import { ReasonPrompt } from "@/components/reason-prompt";
 import { ServerPhoto } from "@/components/server-photo";
 import { loadLocation } from "@/lib/device-location";
 import { ActionRow, Button, Card, Field, Screen, ScreenHeader } from "@/components/ui";
@@ -37,6 +38,8 @@ export default function VisitScreen() {
   const offline = useOffline();
   const [visit, setVisit] = useState<Visit | null>(null);
   const [notes, setNotes] = useState("");
+  const [reasonFor, setReasonFor] = useState<null | "later" | "unavailable">(null);
+  const [reason, setReason] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState("");
@@ -224,15 +227,32 @@ export default function VisitScreen() {
     }
   }
 
-  async function doLater() {
+  function askReason(kind: "later" | "unavailable") {
+    if (busy) return;
+    setReason(notes);
+    setReasonFor(kind);
+  }
+
+  async function submitReason() {
+    const text = reason.trim();
+    if (!text || !reasonFor) return;
+    const kind = reasonFor;
+    setNotes(text);
+    setReasonFor(null);
+    if (kind === "later") await doLater(text);
+    else await complete("UNAVAILABLE", text);
+  }
+
+  async function doLater(reasonNote?: string) {
     if (!accessToken || !visit || busy) return;
+    const note = (reasonNote ?? notes).trim();
     setActionError("");
     setBusy(true);
     try {
       await api(`/visits/${visit.id}/later`, {
         method: "POST",
         token: accessToken,
-        body: JSON.stringify({ notes: notes || undefined }),
+        body: JSON.stringify({ notes: note || undefined }),
       });
       if (id) await removeItem(`visit-notes:${id}`);
       goBack("/visits");
@@ -243,8 +263,9 @@ export default function VisitScreen() {
     }
   }
 
-  async function complete(outcome: "SUCCESS" | "UNAVAILABLE") {
+  async function complete(outcome: "SUCCESS" | "UNAVAILABLE", reasonNote?: string) {
     if (!accessToken || !visit || busy) return;
+    const note = (reasonNote ?? notes).trim();
     const photoSaved = offline.jobs.some((job) => job.kind === "visit-photo" && job.path === `/visits/${visit.id}/photo`);
     if (outcome === "SUCCESS" && !visit.hasPhoto && !photoSaved) {
       setActionError("Shoot the shop now. A successful visit needs a live photo.");
@@ -273,7 +294,7 @@ export default function VisitScreen() {
           point = {};
         }
       }
-      const body = { outcome, notes: notes || undefined, checkedOutAt: new Date().toISOString(), ...point };
+      const body = { outcome, notes: note || undefined, checkedOutAt: new Date().toISOString(), ...point };
       try {
         await api(`/visits/${visit.id}/complete`, {
           method: "POST",
@@ -296,14 +317,7 @@ export default function VisitScreen() {
         return;
       }
       if (id) await removeItem(`visit-notes:${id}`);
-      if (outcome === "SUCCESS") {
-        router.replace({
-          pathname: "/sale/new",
-          params: { visitId: String(visit.id), name: visit.name },
-        });
-      } else {
-        router.replace("/visits");
-      }
+      router.replace("/visits");
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Could not complete the visit.");
     } finally {
@@ -492,11 +506,21 @@ export default function VisitScreen() {
           <Field label="Visit note" value={notes} onChangeText={setNotes} multiline placeholder="What happened" />
           {actionError ? <Text style={styles.warn}>{actionError}</Text> : null}
           <Button title="Complete visit" tone="green" onPress={() => complete("SUCCESS")} disabled={busy} />
-          <Button title="Customer not there" tone="ghost" onPress={() => complete("UNAVAILABLE")} disabled={busy} />
-          <Button title="Do later" tone="outline" onPress={doLater} disabled={busy} />
+          <Button title="Customer not there" tone="red" onPress={() => askReason("unavailable")} disabled={busy} />
+          <Button title="Do later" tone="outline" onPress={() => askReason("later")} disabled={busy} />
+          <ReasonPrompt
+            visible={reasonFor != null}
+            title={reasonFor === "later" ? "Do later" : "Customer not there"}
+            message="Add a reason. It is saved on this visit so your manager can see why."
+            value={reason}
+            onChangeText={setReason}
+            onCancel={() => setReasonFor(null)}
+            onSubmit={submitReason}
+            busy={busy}
+          />
           <Text style={styles.hint}>
-            You can start a visit from anywhere. Complete it within 300 m of the shop pin. Do later leaves this shop so you
-            can visit other leads, then start this one again when you arrive.
+            You can start a visit from anywhere. Complete it within 300 m of the shop pin. Do later keeps this shop on
+            today’s beat so you can start it again and finish it today.
           </Text>
         </>
       ) : null}
@@ -530,10 +554,26 @@ export default function VisitScreen() {
       {manager && !open && visit.outcome === "SUCCESS" && visit.hasPhoto && !visit.managerConfirmedAt ? (
         <Button title="Confirm visit" tone="green" onPress={confirm} loading={busy} />
       ) : null}
+      {sales && !open && visit.outcome === "LATER" ? (
+        <Button
+          title="Start visit again"
+          tone="green"
+          onPress={() =>
+            router.push({
+              pathname: "/visit/check-in",
+              params: {
+                leadId: visit.leadId ? String(visit.leadId) : undefined,
+                customerId: visit.customerId ? String(visit.customerId) : undefined,
+                beatStopId: visit.beatStopId ? String(visit.beatStopId) : undefined,
+              },
+            })
+          }
+        />
+      ) : null}
       {sales && !open && visit.outcome === "SUCCESS" && !visit.saleId ? (
         <Button
-          title="Record sale"
-          tone="green"
+          title="Record sale (optional)"
+          tone="outline"
           onPress={() =>
             router.push({
               pathname: "/sale/new",

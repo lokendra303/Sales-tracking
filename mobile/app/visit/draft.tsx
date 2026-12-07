@@ -2,6 +2,7 @@ import { useCallback, useState } from "react";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { ActivityIndicator, Alert, Image, StyleSheet, Text } from "react-native";
 import { LiveCamera } from "@/components/live-camera";
+import { ReasonPrompt } from "@/components/reason-prompt";
 import { loadLocation } from "@/lib/device-location";
 import { Button, Card, Field, Screen, ScreenHeader } from "@/components/ui";
 import { assertNearShop, finishReading } from "@/lib/finish-visit";
@@ -17,6 +18,8 @@ export default function DraftVisitScreen() {
   const offline = useOffline();
   const [visit, setVisit] = useState<LocalVisit | null>(null);
   const [notes, setNotes] = useState("");
+  const [reasonFor, setReasonFor] = useState<null | "later" | "unavailable">(null);
+  const [reason, setReason] = useState("");
   const [capturing, setCapturing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState("");
@@ -83,6 +86,25 @@ export default function DraftVisitScreen() {
     }
   }
 
+  function askReason(kind: "later" | "unavailable") {
+    if (busy) return;
+    setReason(notes);
+    setReasonFor(kind);
+  }
+
+  async function submitReason() {
+    const text = reason.trim();
+    if (!text || !reasonFor || !visit) return;
+    const kind = reasonFor;
+    const next = { ...visit, notes: text };
+    await saveLocalVisit(next);
+    setVisit(next);
+    setNotes(text);
+    setReasonFor(null);
+    if (kind === "later") await doLater();
+    else await complete("UNAVAILABLE", text);
+  }
+
   async function doLater() {
     if (!visit || busy) return;
     setActionError("");
@@ -98,8 +120,9 @@ export default function DraftVisitScreen() {
     }
   }
 
-  async function complete(outcome: "SUCCESS" | "UNAVAILABLE") {
+  async function complete(outcome: "SUCCESS" | "UNAVAILABLE", reasonNote?: string) {
     if (!visit || busy) return;
+    const note = (reasonNote ?? notes).trim();
     if (outcome === "SUCCESS" && !visit.photoUri) {
       setActionError("Shoot the shop now. A successful visit needs a live photo.");
       return;
@@ -125,26 +148,14 @@ export default function DraftVisitScreen() {
         kind: "visit-complete",
         label: `Complete visit · ${visit.name}`,
         path: "/visits/{visitId}/complete",
-        body: { outcome, notes: notes || undefined, checkedOutAt, ...point },
+        body: { outcome, notes: note || undefined, checkedOutAt, ...point },
         afterId,
         bindFrom: visit.checkInJobId,
         bind: "visit",
       });
-      const next: LocalVisit = { ...visit, notes, outcome, completeJobId: job.id };
+      const next: LocalVisit = { ...visit, notes: note, outcome, completeJobId: job.id };
       await saveLocalVisit(next);
       void offline.flush();
-      if (outcome === "SUCCESS") {
-        router.replace({
-          pathname: "/sale/new",
-          params: {
-            name: visit.name,
-            localId: visit.localId,
-            checkInJobId: visit.checkInJobId,
-            completeJobId: job.id,
-          },
-        });
-        return;
-      }
       router.replace("/visits");
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Could not complete the visit.");
@@ -213,14 +224,46 @@ export default function DraftVisitScreen() {
           <Field label="Visit note" value={notes} onChangeText={setNotes} multiline placeholder="What happened" />
           {actionError ? <Text style={styles.warn}>{actionError}</Text> : null}
           <Button title="Complete visit" tone="green" onPress={() => complete("SUCCESS")} disabled={busy} />
-          <Button title="Customer not there" tone="ghost" onPress={() => complete("UNAVAILABLE")} disabled={busy} />
-          <Button title="Do later" tone="outline" onPress={doLater} disabled={busy} />
+          <Button title="Customer not there" tone="red" onPress={() => askReason("unavailable")} disabled={busy} />
+          <Button title="Do later" tone="outline" onPress={() => askReason("later")} disabled={busy} />
+          <ReasonPrompt
+            visible={reasonFor != null}
+            title={reasonFor === "later" ? "Do later" : "Customer not there"}
+            message="Add a reason. It is saved with this visit."
+            value={reason}
+            onChangeText={setReason}
+            onCancel={() => setReasonFor(null)}
+            onSubmit={submitReason}
+            busy={busy}
+          />
           <Text style={styles.hint}>
             You can start away from the shop. Finish within 300 m. Do later clears this visit so you can work on other leads.
           </Text>
         </>
       ) : (
-        <Text style={styles.ok}>Waiting to sync.</Text>
+        <>
+          <Text style={styles.ok}>Waiting to sync.</Text>
+          {visit.outcome === "SUCCESS" ? (
+            <>
+              <Button
+                title="Record sale (optional)"
+                tone="outline"
+                onPress={() =>
+                  router.push({
+                    pathname: "/sale/new",
+                    params: {
+                      name: visit.name,
+                      localId: visit.localId,
+                      checkInJobId: visit.checkInJobId,
+                      completeJobId: visit.completeJobId,
+                    },
+                  })
+                }
+              />
+              <Text style={styles.hint}>A sale is optional. Skip it when this visit had no order.</Text>
+            </>
+          ) : null}
+        </>
       )}
     </Screen>
   );

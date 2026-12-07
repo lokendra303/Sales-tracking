@@ -150,8 +150,6 @@ export function BeatPage() {
   const [planDates, setPlanDates] = useState<string[]>([]);
   const [calMonth, setCalMonth] = useState(() => new Date());
   const [hqFilter, setHqFilter] = useState<"all" | "none" | string>("all");
-  const [pickedBeats, setPickedBeats] = useState<number[]>([]);
-  const [pickedHqs, setPickedHqs] = useState<number[]>([]);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -356,6 +354,7 @@ export function BeatPage() {
         }),
       });
       setNewName("");
+      setHqChoice("");
       setNewHqName("");
       setBeatFormOpen(false);
       setDetailTab("shops");
@@ -369,58 +368,28 @@ export function BeatPage() {
     }
   }
 
-  async function deletePickedHqs() {
-    if (!accessToken || !pickedHqs.length) return;
-    const count = pickedHqs.length;
-    const ok = window.confirm(
-      count === 1
-        ? "Delete this headquarters? The beats stay. They just lose this HQ."
-        : `Delete ${count} headquarters? The beats stay. They just lose these HQs.`,
-    );
-    if (!ok) return;
-    setBusy(true);
-    setError("");
-    try {
-      const result = await api<{ deleted: number }>("/hqs/delete", {
-        method: "POST",
-        token: accessToken,
-        body: JSON.stringify({ ids: pickedHqs }),
-      });
-      if (hqFilter !== "all" && hqFilter !== "none" && pickedHqs.includes(Number(hqFilter))) setHqFilter("all");
-      if (pickedHqs.includes(Number(hqChoice))) setHqChoice("");
-      setPickedHqs([]);
-      setNotice(`Deleted ${result.deleted} headquarters. The beats are still here.`);
-      await Promise.all([loadBeats(), loadHqs()]);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not delete those headquarters.");
-    } finally {
-      setBusy(false);
+  async function deleteHq(hq: Hq) {
+    if (!accessToken) return;
+    if (hq.beatCount > 0) {
+      setError(`“${hq.name}” still has ${hq.beatCount} beat${hq.beatCount === 1 ? "" : "s"}. Remove those beats first.`);
+      return;
     }
-  }
-
-  async function deletePickedBeats() {
-    if (!accessToken || !pickedBeats.length) return;
-    const count = pickedBeats.length;
-    const ok = window.confirm(
-      count === 1
-        ? "Delete this beat? The shops stay in Leads. They are only taken off the beat."
-        : `Delete ${count} beats? The shops stay in Leads. They are only taken off these beats.`,
-    );
+    const ok = window.confirm(`Remove “${hq.name}”? It has no beats.`);
     if (!ok) return;
     setBusy(true);
     setError("");
     try {
-      const result = await api<{ deleted: number }>("/beats/delete", {
+      await api("/hqs/delete", {
         method: "POST",
         token: accessToken,
-        body: JSON.stringify({ ids: pickedBeats }),
+        body: JSON.stringify({ ids: [hq.id] }),
       });
-      if (selectedBeatId && pickedBeats.includes(selectedBeatId)) setSelectedBeatId(null);
-      setPickedBeats([]);
-      setNotice(`Deleted ${result.deleted} beat${result.deleted === 1 ? "" : "s"}. The shops are still in Leads.`);
-      await Promise.all([loadBeats(), loadHqs()]);
+      if (hqFilter === String(hq.id)) setHqFilter("all");
+      if (hqChoice === String(hq.id)) setHqChoice("");
+      setNotice(`Removed “${hq.name}”.`);
+      await loadHqs();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not delete those beats.");
+      setError(err instanceof Error ? err.message : "Could not remove that headquarters.");
     } finally {
       setBusy(false);
     }
@@ -428,15 +397,17 @@ export function BeatPage() {
 
   async function removeBeat() {
     if (!accessToken || !selected) return;
-    const ok = window.confirm(
-      `Delete the beat “${selected.name}”? The shops stay in Leads. They are only taken off this beat.`,
-    );
+    if (selected.size > 0) {
+      setError(`“${selected.name}” still has ${selected.size} shop${selected.size === 1 ? "" : "s"}. Remove those first.`);
+      return;
+    }
+    const ok = window.confirm(`Delete the beat “${selected.name}”? It has no shops.`);
     if (!ok) return;
     setBusy(true);
     setError("");
     try {
       await api(`/beats/${selected.id}`, { method: "DELETE", token: accessToken });
-      setNotice(`Deleted “${selected.name}”. The shops are still in Leads.`);
+      setNotice(`Deleted “${selected.name}”.`);
       setSelectedBeatId(null);
       await Promise.all([loadBeats(), loadHqs()]);
     } catch (err) {
@@ -562,7 +533,13 @@ export function BeatPage() {
   }
 
   async function removeMember(memberId: number) {
-    if (!accessToken) return;
+    if (!accessToken || !selected) return;
+    const shop = selected.members.find((item) => item.id === memberId);
+    const name = shop?.name ?? "this shop";
+    const ok = window.confirm(
+      `Remove “${name}” from this beat? The shop stays in Leads. It is only taken off this beat.`,
+    );
+    if (!ok) return;
     setBusy(true);
     try {
       await api(`/beats/members/${memberId}`, { method: "DELETE", token: accessToken });
@@ -677,26 +654,31 @@ export function BeatPage() {
       {tab === "beats" ? (
           <section>
             <div className="hq-bar">
-              <div className="chips" style={{ margin: 0 }}>
-                <button type="button" className={hqFilter === "all" ? "chip on" : "chip"} onClick={() => setHqFilter("all")}>
-                  All · {beats.length}
-                </button>
-                {hqs.map((hq) => (
-                  <button
-                    key={hq.id}
-                    type="button"
-                    className={hqFilter === String(hq.id) ? "chip on" : "chip"}
-                    onClick={() => setHqFilter(String(hq.id))}
-                  >
-                    {hq.name} · {hq.beatCount}
-                  </button>
-                ))}
-              </div>
+              <label className="hq-filter">
+                <span>Headquarters</span>
+                <select value={hqFilter} onChange={(event) => setHqFilter(event.target.value)}>
+                  <option value="all">All · {beats.length}</option>
+                  {hqs.map((hq) => (
+                    <option key={hq.id} value={String(hq.id)}>
+                      {hq.name} · {hq.beatCount}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <div className="toolbar" style={{ margin: 0 }}>
                 <button className="btn" type="button" onClick={() => setHqFormOpen((open) => !open)}>
                   {hqFormOpen ? "Close" : "Add HQ"}
                 </button>
-                <button className="btn green" type="button" onClick={() => setBeatFormOpen((open) => !open)}>
+                <button
+                  className="btn green"
+                  type="button"
+                  onClick={() => {
+                    setNewName("");
+                    setHqChoice("");
+                    setNewHqName("");
+                    setBeatFormOpen((open) => !open);
+                  }}
+                >
                   {beatFormOpen ? "Close" : "Create beat"}
                 </button>
                 <button className="btn" type="button" onClick={() => setManageHqs((open) => !open)}>
@@ -751,65 +733,36 @@ export function BeatPage() {
             ) : null}
 
             {manageHqs ? (
-              <div className="card" style={{ marginTop: 12 }}>
+              <div className="hq-manage">
+                <p className="muted">An HQ can be removed only when it has no beats.</p>
                 {!hqs.length ? (
                   <p className="muted">No headquarters yet. Add one, then create beats under it.</p>
                 ) : (
-                  <>
-                    <div className="toolbar" style={{ marginTop: 0 }}>
-                      <label className="check-row" style={{ margin: 0 }}>
-                        <input
-                          type="checkbox"
-                          checked={hqs.length > 0 && hqs.every((hq) => pickedHqs.includes(hq.id))}
-                          onChange={(event) => setPickedHqs(event.target.checked ? hqs.map((hq) => hq.id) : [])}
-                        />
-                        <span>Select all</span>
-                      </label>
-                      <button className="btn red" type="button" disabled={busy || !pickedHqs.length} onClick={() => deletePickedHqs()}>
-                        {pickedHqs.length ? `Delete selected (${pickedHqs.length})` : "Delete selected"}
-                      </button>
-                    </div>
-                    <p className="muted">Deleting a headquarters leaves the beats. They just lose that HQ.</p>
-                    <div className="list" style={{ marginTop: 8 }}>
-                      {hqs.map((hq) => (
-                        <label key={hq.id} className="check-row" style={{ margin: 0 }}>
-                          <input
-                            type="checkbox"
-                            checked={pickedHqs.includes(hq.id)}
-                            onChange={(event) =>
-                              setPickedHqs((current) =>
-                                event.target.checked ? [...current, hq.id] : current.filter((id) => id !== hq.id),
-                              )
-                            }
-                            aria-label={`Select ${hq.name}`}
-                          />
-                          <span>
-                            {hq.name} · {hq.beatCount} beat{hq.beatCount === 1 ? "" : "s"}
-                          </span>
-                        </label>
-                      ))}
-                    </div>
-                  </>
+                  <div className="hq-manage-list">
+                    {hqs.map((hq) => (
+                      <div key={hq.id} className="hq-manage-row">
+                        <div>
+                          <strong>{hq.name}</strong>
+                          <div className="muted">
+                            {hq.beatCount} beat{hq.beatCount === 1 ? "" : "s"}
+                          </div>
+                        </div>
+                        {hq.beatCount === 0 ? (
+                          <button className="btn red" type="button" disabled={busy} onClick={() => deleteHq(hq)}>
+                            Remove
+                          </button>
+                        ) : (
+                          <span className="muted small">Remove its beats first</span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
                 )}
               </div>
             ) : null}
 
             <div className="beat-layout">
               <div className="beat-side">
-                <div className="toolbar" style={{ marginTop: 0 }}>
-                  <label className="check-row" style={{ margin: 0 }}>
-                    <input
-                      type="checkbox"
-                      checked={listedBeats.length > 0 && listedBeats.every((beat) => pickedBeats.includes(beat.id))}
-                      onChange={(event) => setPickedBeats(event.target.checked ? listedBeats.map((beat) => beat.id) : [])}
-                      disabled={!listedBeats.length}
-                    />
-                    <span>Select all</span>
-                  </label>
-                  <button className="btn red" type="button" disabled={busy || !pickedBeats.length} onClick={() => deletePickedBeats()}>
-                    {pickedBeats.length ? `Delete (${pickedBeats.length})` : "Delete"}
-                  </button>
-                </div>
                 <div className="beat-rail">
                   {listedBeats.map((b) => (
                     <div
@@ -817,18 +770,6 @@ export function BeatPage() {
                       className={`card beat-row pick ${selectedBeatId === b.id ? "picked" : ""}`}
                       onClick={() => setSelectedBeatId(b.id)}
                     >
-                      <label className="check-row" style={{ margin: 0 }} onClick={(event) => event.stopPropagation()}>
-                        <input
-                          type="checkbox"
-                          checked={pickedBeats.includes(b.id)}
-                          onChange={(event) =>
-                            setPickedBeats((current) =>
-                              event.target.checked ? [...current, b.id] : current.filter((id) => id !== b.id),
-                            )
-                          }
-                          aria-label={`Select ${b.name}`}
-                        />
-                      </label>
                       <span>
                         <strong>{b.name}</strong>
                         <div className="muted">
@@ -856,9 +797,11 @@ export function BeatPage() {
                         {selected.territory || "No HQ"} · {selected.size} shop{selected.size === 1 ? "" : "s"}
                       </p>
                     </div>
-                    <button className="btn red" type="button" disabled={busy} onClick={() => removeBeat()}>
-                      Delete beat
-                    </button>
+                    {selected.size === 0 ? (
+                      <button className="btn red" type="button" disabled={busy} onClick={() => removeBeat()}>
+                        Delete beat
+                      </button>
+                    ) : null}
                   </div>
                   <div className="beat-assign-row">
                     <label className="muted beat-assign-label">

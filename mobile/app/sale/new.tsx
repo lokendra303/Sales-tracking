@@ -159,7 +159,7 @@ export default function RecordSaleScreen() {
   return (
     <Screen keyboard header={<ScreenHeader title="Record sale" back align="center" fallback="/visits" />}>
       <Text style={styles.shop}>{name || "Shop"}</Text>
-      <Text style={typo.muted}>Amount only. There is no product catalog. Bill photo is optional.</Text>
+      <Text style={typo.muted}>Optional. Save a sale only when this visit had an order. Bill photo is optional.</Text>
       <Field label="Sale amount (₹)" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" placeholder="0" />
       <Field
         label="Collection today"
@@ -179,7 +179,8 @@ export default function RecordSaleScreen() {
         {bill ? <Button title="Remove bill photo" tone="ghost" onPress={() => setBill(null)} disabled={busy} /> : null}
       </Card>
       <Button title="Save sale" tone="green" onPress={save} loading={busy} />
-      <Text style={styles.hint}>Bill photo is optional. If there is no network, the sale and photo stay on this phone and send later.</Text>
+      <Button title="No sale" tone="outline" onPress={() => router.replace("/visits")} disabled={busy} />
+      <Text style={styles.hint}>No sale leaves this visit without an order. A saved sale stays on this phone until the network is back.</Text>
     </Screen>
   );
 }

@@ -98,7 +98,9 @@ export default function HomeScreen() {
               });
               return;
             }
-            setNextStop(beat.stops.find((item) => item.visitStatus !== "COMPLETED") ?? null);
+            setNextStop(
+              beat.stops.find((item) => item.visitOutcome === "LATER" || item.visitStatus !== "COMPLETED") ?? null,
+            );
           })
           .catch(() => undefined);
       }

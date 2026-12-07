@@ -19,6 +19,10 @@ import { isoDay, openCall, openNavigate, openWhatsApp } from "@/lib/format";
 import { isManager } from "@/lib/roles";
 import { colors, typo } from "@/lib/theme";
 
+function openPin(leadId: number) {
+  router.push({ pathname: "/lead/[id]", params: { id: String(leadId), edit: "location" } });
+}
+
 function stopBadge(stop: BeatStop, sending: boolean) {
   if (sending) return { label: "Sending", tone: "amber" as const };
   if (stop.visitStatus === "IN_PROGRESS") return { label: "In progress", tone: "blue" as const };
@@ -101,6 +105,7 @@ function LeadStop({
             }}
           />
         ) : null}
+        <Button title="Update pin" tone="outline" size="sm" flex onPress={() => openPin(lead.id)} />
       </View>
       {sending ? (
         <Text style={styles.leadMeta}>Visit finished on this phone. It sends automatically.</Text>
@@ -116,20 +121,25 @@ function LeadStop({
       ) : finished ? (
         <Button title="View visit" tone="green" size="sm" onPress={() => router.push(`/visit/${stop!.visitId}`)} />
       ) : canStart && !blocked ? (
-        <Button
-          title="Start visit"
-          tone="green"
-          size="sm"
-          onPress={() =>
-            router.push({
-              pathname: "/visit/check-in",
-              params: {
-                leadId: String(lead.id),
-                beatStopId: stop?.id ? String(stop.id) : undefined,
-              },
-            })
-          }
-        />
+        <>
+          {stop?.visitOutcome === "LATER" ? (
+            <Text style={styles.leadMeta}>Still on today’s beat. Start the visit again to finish it today.</Text>
+          ) : null}
+          <Button
+            title="Start visit"
+            tone="green"
+            size="sm"
+            onPress={() =>
+              router.push({
+                pathname: "/visit/check-in",
+                params: {
+                  leadId: String(lead.id),
+                  beatStopId: stop?.id ? String(stop.id) : undefined,
+                },
+              })
+            }
+          />
+        </>
       ) : null}
     </Card>
   );
@@ -165,7 +175,11 @@ function StopOnlyCard({
   const badge = stopBadge(stop, sending);
   return (
     <Card style={styles.leadCard}>
-      <View style={styles.leadBody}>
+      <Pressable
+        onPress={stop.leadId ? () => openPin(stop.leadId!) : undefined}
+        disabled={!stop.leadId}
+        style={styles.leadBody}
+      >
         <View style={styles.stopHead}>
           <Text style={styles.leadName} numberOfLines={1}>
             {stop.name}
@@ -175,7 +189,7 @@ function StopOnlyCard({
         <Text style={styles.leadMeta} numberOfLines={1}>
           {[stop.city, stop.phone].filter(Boolean).join(" · ") || "No phone"}
         </Text>
-      </View>
+      </Pressable>
       <View style={styles.actions}>
         {stop.phone ? <Button title="Call" tone="outline" size="sm" flex onPress={() => openCall(stop.phone!)} /> : null}
         {stop.phone ? (
@@ -189,6 +203,9 @@ function StopOnlyCard({
             flex
             onPress={() => openNavigate(stop.placeLat, stop.placeLng, [stop.address, stop.city].filter(Boolean).join(", "))}
           />
+        ) : null}
+        {stop.leadId ? (
+          <Button title="Update pin" tone="outline" size="sm" flex onPress={() => openPin(stop.leadId!)} />
         ) : null}
       </View>
       {sending ? (
@@ -204,21 +221,27 @@ function StopOnlyCard({
         <Button title="Continue" tone="green" size="sm" onPress={() => router.push(`/visit/${openVisitId}`)} />
       ) : finished ? (
         <Button title="View visit" tone="green" size="sm" onPress={() => router.push(`/visit/${stop.visitId}`)} />
-      ) : canStart && !blocked && stop.leadId ? (
-        <Button
-          title="Start visit"
-          tone="green"
-          size="sm"
-          onPress={() =>
-            router.push({
-              pathname: "/visit/check-in",
-              params: {
-                leadId: String(stop.leadId),
-                beatStopId: stop.id ? String(stop.id) : undefined,
-              },
-            })
-          }
-        />
+      ) : canStart && !blocked && (stop.leadId || stop.customerId) ? (
+        <>
+          {stop.visitOutcome === "LATER" ? (
+            <Text style={styles.leadMeta}>Still on today’s beat. Start the visit again to finish it today.</Text>
+          ) : null}
+          <Button
+            title="Start visit"
+            tone="green"
+            size="sm"
+            onPress={() =>
+              router.push({
+                pathname: "/visit/check-in",
+                params: {
+                  leadId: stop.leadId ? String(stop.leadId) : undefined,
+                  customerId: stop.customerId ? String(stop.customerId) : undefined,
+                  beatStopId: stop.id ? String(stop.id) : undefined,
+                },
+              })
+            }
+          />
+        </>
       ) : null}
     </Card>
   );
@@ -305,7 +328,7 @@ export default function VisitsScreen() {
     tab === "today"
       ? {
           title: "Today’s beats",
-          subtitle: "Only today’s plan. Start visit is here.",
+          subtitle: "Start visit, or tap Update pin to change the shop location.",
         }
       : tab === "upcoming"
         ? {

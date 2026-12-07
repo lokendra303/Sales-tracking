@@ -318,6 +318,7 @@ export async function todayBeat(tenantId: number, userId: number, roles: RoleCod
     const latest =
       today.find((visit) => visit.status === "IN_PROGRESS") ??
       today.find((visit) => visit.status === "COMPLETED" && visit.outcome !== "LATER") ??
+      today.find((visit) => visit.outcome === "LATER") ??
       null;
     return {
       id: stop.id || null,
@@ -649,7 +650,7 @@ export async function postponeVisit(input: { tenantId: number; userId: number; r
           customerId: visit.customerId,
           type: "VISIT",
           dueAt: tomorrowMorning(),
-          notes: input.notes || "Do later. Start again when you are at the shop.",
+          notes: input.notes || "Do later. Still on today’s beat — start again and finish today.",
         },
       });
     }

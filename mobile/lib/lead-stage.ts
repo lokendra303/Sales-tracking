@@ -72,6 +72,17 @@ export function leadStage(lead: Lead, now = new Date()): LeadStage {
   if (visit?.status === "IN_PROGRESS") {
     return { bucket: "todo", label: "Visit started · finish it", tone: "blue", icon: "time", rank: 0, at: 0, canVisit: true };
   }
+  if (visit?.status === "COMPLETED" && visit.outcome === "LATER" && visitAt && sameDay(visitAt, now)) {
+    return {
+      bucket: "todo",
+      label: "Do later · still on today’s beat",
+      tone: "amber",
+      icon: "time",
+      rank: 0,
+      at: visitAt.getTime(),
+      canVisit: true,
+    };
+  }
 
   const follow = lead.nextFollowUp;
   const due = follow ? new Date(follow.dueAt) : null;
