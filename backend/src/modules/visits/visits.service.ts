@@ -5,6 +5,7 @@ import { prisma } from "../../lib/prisma.js";
 import { badRequest, conflict, forbidden, notFound } from "../../lib/errors.js";
 import { assignedToUser, isManager } from "../crm/crm.helpers.js";
 import { parseDay } from "../beat/beat.helpers.js";
+import { recordLivePoint } from "../field/field.service.js";
 import { asNumber, dayBounds, haversineMeters, publicVisit, tomorrowMorning } from "./visits.helpers.js";
 
 const MAX_DEMO_PHOTOS = 6;
@@ -213,6 +214,18 @@ export async function checkIn(input: {
       verified: check.verified,
     },
     include: visitInclude,
+  });
+
+  await recordLivePoint({
+    tenantId: input.tenantId,
+    userId: input.userId,
+    lat: input.lat,
+    lng: input.lng,
+    accuracy: input.accuracy,
+    capturedAt: visit.checkedInAt,
+    event: "VISIT_START",
+    note: place.lead?.name ?? place.customer?.name ?? "Visit",
+    visitId: visit.id,
   });
 
   return publicVisit(visit);
@@ -601,6 +614,20 @@ export async function completeVisit(input: {
     }
 
     return row;
+  });
+
+  const shop = visit.lead?.name ?? visit.customer?.name ?? "Visit";
+  const outcomeLabel = input.outcome === "SUCCESS" ? "Completed visit" : "Customer not there";
+  await recordLivePoint({
+    tenantId: input.tenantId,
+    userId: input.userId,
+    lat: input.lat,
+    lng: input.lng,
+    accuracy: input.accuracy,
+    capturedAt: updated.checkedOutAt ?? undefined,
+    event: "VISIT_COMPLETE",
+    note: `${outcomeLabel} · ${shop}`,
+    visitId: visit.id,
   });
 
   return publicVisit(updated);

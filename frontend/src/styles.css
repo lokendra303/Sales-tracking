@@ -468,6 +468,64 @@ input:focus, .search:focus, select:focus, textarea:focus {
   margin-top: 12px;
 }
 .map-roster { margin-top: 0; max-height: min(560px, calc(100vh - 180px)); overflow: auto; }
+.person-pick { cursor: pointer; }
+.page-tabs { display: flex; gap: 8px; margin: 14px 0 12px; }
+.page-tabs button {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 8px 16px;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+.page-tabs button.on { background: var(--teal); border-color: var(--teal); color: #fff; }
+.activity-log { margin-top: 4px; }
+.history-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(320px, 1fr);
+  gap: 12px;
+  align-items: start;
+  margin-top: 12px;
+}
+.history-map-empty { min-height: 480px; display: grid; place-items: center; text-align: center; }
+.history-layout .activity-scroll { max-height: 480px; }
+.history-layout tr.picked td { background: #e7f4f7; }
+.activity-scroll { max-height: min(640px, calc(100vh - 280px)); overflow: auto; }
+.coord-link {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--teal);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: left;
+}
+.coord-link:hover { text-decoration: underline; }
+.history-pin {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  background: #e7f4f7;
+  border: 1px solid #b7dbe3;
+  border-radius: 12px;
+}
+.history-pin button {
+  border: 0;
+  background: var(--teal);
+  color: #fff;
+  border-radius: 999px;
+  padding: 8px 14px;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+  white-space: nowrap;
+}
 .toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 12px 0; }
 .toolbar .search { margin: 0; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 16px; }
@@ -799,7 +857,8 @@ input:focus, .search:focus, select:focus, textarea:focus {
   .beat-desk, .beat-desk:has(.beat-layout), .beat-desk > section:has(.beat-layout) { display: block; overflow: visible; min-height: 0; }
   .dash-head { display: block; }
   .dash-head .muted { text-align: left; margin-top: 6px; }
-  .map-layout { grid-template-columns: 1fr; }
+  .map-layout, .history-layout { grid-template-columns: 1fr; }
+  .history-map-empty { min-height: 240px; }
   .map-roster { max-height: none; }
   .split { grid-template-columns: 1fr; }
   .beat-layout { display: grid; grid-template-columns: 1fr; }

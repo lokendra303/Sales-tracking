@@ -3,7 +3,30 @@ import { ExecFilter, useExecutives, type ExecValue } from "../components/ExecFil
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { MapView } from "../components/MapView";
-import type { FieldTeammate } from "../lib/types";
+import type { FieldActivity, FieldActivityItem, FieldTeammate } from "../lib/types";
+
+function eventLabel(event: string) {
+  if (event === "FIELD_START") return "Started field work";
+  if (event === "VISIT_START") return "Started visit";
+  if (event === "VISIT_COMPLETE") return "Completed visit";
+  return "Location";
+}
+
+function when(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function todayIso() {
+  return new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+}
 
 function age(seconds: number | null) {
   if (seconds == null) return "No GPS yet";
@@ -16,7 +39,12 @@ export function MapPage() {
   const { user, accessToken } = useAuth();
   const executives = useExecutives();
   const [people, setPeople] = useState<FieldTeammate[]>([]);
+  const [activity, setActivity] = useState<FieldActivity | null>(null);
+  const [historyExec, setHistoryExec] = useState<ExecValue>("all");
+  const [historyDate, setHistoryDate] = useState(todayIso);
   const [exec, setExec] = useState<ExecValue>("all");
+  const [tab, setTab] = useState<"live" | "history">("live");
+  const [spot, setSpot] = useState<(FieldActivityItem & { personName: string }) | null>(null);
   const [error, setError] = useState("");
 
   async function load() {
@@ -35,6 +63,35 @@ export function MapPage() {
     return () => window.clearInterval(timer);
   }, [accessToken]);
 
+  useEffect(() => {
+    if (!accessToken || typeof historyExec !== "number" || !historyDate) {
+      setActivity(null);
+      return;
+    }
+    let stop = false;
+    async function loadActivity() {
+      try {
+        const data = await api<FieldActivity>(
+          `/field/activity?userId=${historyExec}&date=${historyDate}`,
+          { token: accessToken },
+        );
+        if (!stop) setActivity(data);
+      } catch (err) {
+        if (!stop) setError(err instanceof Error ? err.message : "Could not load this person's activity.");
+      }
+    }
+    loadActivity();
+    const timer = window.setInterval(loadActivity, 30000);
+    return () => {
+      stop = true;
+      window.clearInterval(timer);
+    };
+  }, [accessToken, historyExec, historyDate]);
+
+  useEffect(() => {
+    setSpot(null);
+  }, [historyExec, historyDate]);
+
   const liveOn = Boolean(user?.liveLocationEnabled);
   const visible = typeof exec === "number" ? people.filter((person) => person.userId === exec) : people;
   const pins = visible
@@ -47,22 +104,114 @@ export function MapPage() {
       accuracy: person.lastAccuracy,
       named: true,
     }));
+  const spotPin =
+    spot?.lat != null && spot.lng != null
+      ? [
+          {
+            lat: Number(spot.lat),
+            lng: Number(spot.lng),
+            label: spot.personName,
+            extra: `${eventLabel(spot.event)}${spot.note ? ` · ${spot.note}` : ""} · ${when(spot.capturedAt)}`,
+            accuracy: spot.accuracy,
+            named: true,
+          },
+        ]
+      : null;
+
+  function openOnMap(item: FieldActivityItem) {
+    if (item.lat == null || item.lng == null) return;
+    setSpot({ ...item, personName: activity?.name ?? "Location" });
+  }
 
   return (
     <div className="page wide">
       <h1>Live map</h1>
+      <div className="page-tabs" role="tablist">
+        <button type="button" className={tab === "live" ? "on" : ""} onClick={() => setTab("live")}>
+          Live
+        </button>
+        <button type="button" className={tab === "history" ? "on" : ""} onClick={() => setTab("history")}>
+          History
+        </button>
+      </div>
+      {error ? <p className="error">{error}</p> : null}
+      {tab === "history" ? (
+        <div className="activity-log">
+          <p className="muted">Pick a person and a date. Tap a coordinate to see it on this map.</p>
+          <div className="filters">
+            <ExecFilter people={executives} value={historyExec} onChange={setHistoryExec} allLabel="Choose a person" />
+            <label>
+              Date
+              <input type="date" value={historyDate} max={todayIso()} onChange={(event) => setHistoryDate(event.target.value || todayIso())} />
+            </label>
+          </div>
+          <div className="history-layout">
+            {spotPin ? (
+              <MapView pins={spotPin} height={480} />
+            ) : (
+              <div className="card muted history-map-empty">Tap a coordinate to see it on this map.</div>
+            )}
+            {typeof historyExec === "number" ? (
+            activity && activity.items.length ? (
+              <div className="activity-scroll">
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th>When</th>
+                      <th>Activity</th>
+                      <th>Coordinates</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {activity.items.map((item) => (
+                      <tr key={item.id} className={spot?.id === item.id ? "picked" : undefined}>
+                        <td>{when(item.capturedAt)}</td>
+                        <td>
+                          {eventLabel(item.event)}
+                          {item.note ? <div className="muted">{item.note}</div> : null}
+                        </td>
+                        <td>
+                          {item.lat != null && item.lng != null ? (
+                            <button type="button" className="coord-link" onClick={() => openOnMap(item)}>
+                              {Number(item.lat).toFixed(6)}, {Number(item.lng).toFixed(6)}
+                            </button>
+                          ) : (
+                            "—"
+                          )}
+                          {item.accuracy != null ? <div className="muted">±{Math.round(item.accuracy)} m</div> : null}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="muted">No location saved for this person on this date.</p>
+            )
+          ) : (
+            <p className="muted">Choose a person to see that day’s locations.</p>
+          )}
+          </div>
+        </div>
+      ) : (
+      <>
       <p className="muted">
         {liveOn
-          ? "OpenStreetMap. Pins refresh every 30 seconds while a salesperson has started field work. All executives stay listed — pick one to focus the map."
+          ? "Who is in the field right now."
           : "Live location is Off. Visit photos still prove the stop. Admin turns live On in Settings."}
       </p>
       <ExecFilter people={executives} value={exec} onChange={setExec} />
-      {error ? <p className="error">{error}</p> : null}
       <div className="map-layout">
-        {liveOn ? <MapView pins={pins} height={560} /> : <div className="card muted">Map stays empty until live location is On.</div>}
+        {liveOn ? <MapView pins={pins} height={560} /> : (
+          <div className="card muted">Map stays empty until live location is On.</div>
+        )}
         <div className="list map-roster">
           {visible.map((person) => (
-            <article key={person.userId} className="card person">
+            <article
+              key={person.userId}
+              className={exec === person.userId ? "card person person-pick picked" : "card person person-pick"}
+              onClick={() => setExec(exec === person.userId ? "all" : person.userId)}
+            >
               <div>
                 <strong>{person.name}</strong>
                 <div className="muted">
@@ -90,6 +239,8 @@ export function MapPage() {
           {!visible.length ? <p className="muted empty-row">No one in this view.</p> : null}
         </div>
       </div>
+      </>
+      )}
     </div>
   );
 }

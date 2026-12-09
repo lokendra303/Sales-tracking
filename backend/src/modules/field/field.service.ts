@@ -161,6 +161,7 @@ export async function addPoints(input: {
     mocked?: boolean;
     battery?: number;
     capturedAt?: string;
+    event?: string;
   }[];
 }) {
   if (isManager(input.roles)) throw forbidden();
@@ -207,6 +208,16 @@ export async function addPoints(input: {
       pinLng = point.lng;
       pinAcc = point.accuracy ?? pinAcc;
     }
+    await writeLocationAudit({
+      tenantId: input.tenantId,
+      userId: input.userId,
+      sessionId: current.session.id,
+      event: point.event || "FIELD_START",
+      lat: point.lat,
+      lng: point.lng,
+      accuracy: point.accuracy,
+      capturedAt: point.capturedAt ? new Date(point.capturedAt) : receivedAt,
+    });
     if (!farEnough) continue;
     await prisma.locationLog.create({
       data: {
@@ -244,6 +255,92 @@ export async function addPoints(input: {
     warning: weakest > 80 ? "WEAK_GPS" : null,
     session: publicSession(session, current.settings),
   };
+}
+
+export async function writeLocationAudit(input: {
+  tenantId: number;
+  userId: number;
+  sessionId?: number | null;
+  visitId?: number | null;
+  event: string;
+  note?: string | null;
+  lat: number;
+  lng: number;
+  accuracy?: number | null;
+  capturedAt?: Date;
+}) {
+  try {
+    await prisma.locationAudit.create({
+      data: {
+        tenantId: input.tenantId,
+        userId: input.userId,
+        sessionId: input.sessionId ?? null,
+        visitId: input.visitId ?? null,
+        event: input.event.slice(0, 32),
+        note: input.note ? input.note.slice(0, 200) : null,
+        lat: input.lat,
+        lng: input.lng,
+        accuracy: input.accuracy ?? null,
+        capturedAt: input.capturedAt ?? new Date(),
+      },
+    });
+  } catch {
+    // A missed audit row must not block the visit or the GPS upload.
+  }
+}
+
+export async function recordLivePoint(input: {
+  tenantId: number;
+  userId: number;
+  lat?: number | null;
+  lng?: number | null;
+  accuracy?: number | null;
+  capturedAt?: Date;
+  event: string;
+  note?: string | null;
+  visitId?: number | null;
+}) {
+  if (input.lat == null || input.lng == null || !Number.isFinite(input.lat) || !Number.isFinite(input.lng)) return;
+  await writeLocationAudit({
+    tenantId: input.tenantId,
+    userId: input.userId,
+    visitId: input.visitId,
+    event: input.event,
+    note: input.note,
+    lat: input.lat,
+    lng: input.lng,
+    accuracy: input.accuracy,
+    capturedAt: input.capturedAt,
+  });
+  try {
+    const current = await maybeAutoClose(input.tenantId, input.userId);
+    if (!current.settings.liveLocationEnabled || !current.session || current.session.status !== "ACTIVE") return;
+    const receivedAt = new Date();
+    await prisma.locationLog.create({
+      data: {
+        tenantId: input.tenantId,
+        sessionId: current.session.id,
+        userId: input.userId,
+        lat: input.lat,
+        lng: input.lng,
+        accuracy: input.accuracy ?? undefined,
+        capturedAt: input.capturedAt ?? receivedAt,
+        receivedAt,
+      },
+    });
+    await prisma.locationSession.update({
+      where: { id: current.session.id },
+      data: {
+        lastLat: input.lat,
+        lastLng: input.lng,
+        lastAccuracy: input.accuracy ?? null,
+        lastSeenAt: receivedAt,
+        pointCount: { increment: 1 },
+      },
+    });
+  } catch {
+    // The visit still stands if the map pin cannot be saved.
+  }
 }
 
 export async function teamLocations(tenantId: number, roles: RoleCode[]) {
@@ -298,4 +395,35 @@ export async function teamLocations(tenantId: number, roles: RoleCode[]) {
       durationMinutes: active && session ? durationMinutes(session.startedAt, null) : 0,
     };
   });
+}
+
+export async function listActivity(tenantId: number, roles: RoleCode[], userId: number, date: string) {
+  if (!isManager(roles)) throw forbidden();
+  const start = new Date(`${date}T00:00:00.000+05:30`);
+  const end = new Date(`${date}T23:59:59.999+05:30`);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) throw badRequest("Choose a valid date.");
+  const person = await prisma.user.findFirst({
+    where: { id: userId, tenantId },
+    select: { id: true, name: true },
+  });
+  if (!person) throw notFound("Person not found.");
+  const rows = await prisma.locationAudit.findMany({
+    where: { tenantId, userId, capturedAt: { gte: start, lte: end } },
+    orderBy: { capturedAt: "desc" },
+    take: 500,
+  });
+  return {
+    userId: person.id,
+    name: person.name,
+    items: rows.map((row) => ({
+      id: row.id,
+      event: row.event,
+      note: row.note,
+      lat: asNumber(row.lat),
+      lng: asNumber(row.lng),
+      accuracy: asNumber(row.accuracy),
+      capturedAt: row.capturedAt,
+      visitId: row.visitId,
+    })),
+  };
 }

@@ -67,7 +67,7 @@ export default function MoreScreen() {
           <>
             <Row label="Waiting to send" value={offline.pending ? String(offline.pending) : "None"} />
             <Row label="Last sync" value={offline.lastSync ? when(offline.lastSync) : "Not yet"} />
-            <Row label="Live location" value={user?.liveLocationEnabled ? "On after Start Field Work" : "Off"} />
+            <Row label="Live location" value={user?.liveLocationEnabled ? "Field start, visit start, visit complete" : "Off"} />
           </>
         ) : null}
         {isManager(roles) ? (

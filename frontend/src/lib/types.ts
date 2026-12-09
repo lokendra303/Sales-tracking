@@ -64,6 +64,23 @@ export type Sale = {
   phone: string | null;
 };
 
+export type FieldActivityItem = {
+  id: number;
+  event: string;
+  note: string | null;
+  lat: number | null;
+  lng: number | null;
+  accuracy: number | null;
+  capturedAt: string;
+  visitId: number | null;
+};
+
+export type FieldActivity = {
+  userId: number;
+  name: string;
+  items: FieldActivityItem[];
+};
+
 export type FieldTeammate = {
   userId: number;
   name: string;

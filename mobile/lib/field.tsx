@@ -158,76 +158,35 @@ export function FieldProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const startWatch = useCallback(async (current: FieldSession) => {
-    if (!current.liveStreaming) {
-      await stopWatch();
-      return;
-    }
-    if (watchingRef.current) return;
-    watchingRef.current = true;
+  const shareOnce = useCallback(async () => {
     const Location = await loadLocation();
     if (!Location) {
-      watchingRef.current = false;
       setNotice("Location is off. Field work is running as a clock only.");
       return;
     }
     try {
       const permission = await Location.requestForegroundPermissionsAsync();
       if (!permission.granted) {
-        watchingRef.current = false;
         setNotice("Location is off. Field work is running as a clock only.");
         return;
       }
-      try {
-        const fix = await bestFix(Location, 10000);
-        if (!watchingRef.current) return;
-        const point: GpsPoint = {
-          lat: fix.lat,
-          lng: fix.lng,
-          accuracy: fix.accuracy,
-          capturedAt: new Date().toISOString(),
-        };
-        await appendGpsPoints([point]);
-        const queued = await readGpsQueue();
-        setQueuedPoints(queued.length);
-        setWeakGps((fix.accuracy ?? 0) > 40);
-        flush();
-      } catch {
-        if (!watchingRef.current) return;
-        setNotice("GPS has not arrived yet. The pin shows once this phone gets a fix.");
-      }
-      if (!watchingRef.current) return;
-      watchRef.current = await Location.watchPositionAsync(
-        { accuracy: Location.Accuracy.Highest, timeInterval: 5000, distanceInterval: 0 },
-        (position) => {
-          void (async () => {
-            try {
-              const point: GpsPoint = {
-                lat: position.coords.latitude,
-                lng: position.coords.longitude,
-                accuracy: position.coords.accuracy ?? undefined,
-                speed: position.coords.speed ?? undefined,
-                heading: position.coords.heading ?? undefined,
-                mocked: "mocked" in position.coords ? Boolean((position.coords as { mocked?: boolean }).mocked) : undefined,
-                capturedAt: new Date().toISOString(),
-              };
-              setWeakGps((position.coords.accuracy ?? 0) > 40);
-              await appendGpsPoints([point]);
-              const queued = await readGpsQueue();
-              setQueuedPoints(queued.length);
-              flush();
-            } catch {
-              // One bad GPS reading must not close the app.
-            }
-          })();
-        },
-      );
-      watchingRef.current = true;
+      const fix = await bestFix(Location, 10000);
+      const point: GpsPoint = {
+        lat: fix.lat,
+        lng: fix.lng,
+        accuracy: fix.accuracy,
+        capturedAt: new Date().toISOString(),
+        event: "FIELD_START",
+      };
+      await appendGpsPoints([point]);
+      const queued = await readGpsQueue();
+      setQueuedPoints(queued.length);
+      setWeakGps((fix.accuracy ?? 0) > 40);
+      await flush();
     } catch {
-      watchingRef.current = false;
-      setNotice("Location is off. Field work is running as a clock only.");
+      setNotice("GPS has not arrived yet. The pin updates when you start or complete a visit.");
     }
-  }, [flush, stopWatch]);
+  }, [flush]);
 
   const load = useCallback(async () => {
     if (!accessToken || !sales) return;
@@ -238,13 +197,12 @@ export function FieldProvider({ children }: { children: ReactNode }) {
     try {
       const data = await api<FieldSession>("/field/session", { token: accessToken });
       apply(data);
-      if (data.liveStreaming) await startWatch(data);
-      else await stopWatch();
+      if (!data.liveStreaming) await stopWatch();
       await flush();
     } catch {
       await flush();
     }
-  }, [accessToken, apply, flush, sales, startWatch, stopWatch]);
+  }, [accessToken, apply, flush, sales, stopWatch]);
 
   useEffect(() => {
     load();
@@ -271,8 +229,8 @@ export function FieldProvider({ children }: { children: ReactNode }) {
     const live = user?.liveLocationEnabled ? "On" : "Off";
     const copy =
       live === "On"
-        ? "This starts your day clock. Live location is On, so GPS is saved during field work and sent when the network is back. Never 24/7."
-        : "This starts your day clock. Live location is Off, so we will not stream GPS. Visit check-in still uses one GPS reading at the shop.";
+        ? "This starts your day clock and sends your location once. It sends again when you start a visit and when you complete a visit."
+        : "This starts your day clock. Live location is Off, so the map pin stays empty. A visit still saves its own check-in GPS.";
     const ok =
       Platform.OS === "web"
         ? window.confirm(`Start field work\n\n${copy}`)
@@ -288,7 +246,7 @@ export function FieldProvider({ children }: { children: ReactNode }) {
       await persistSet("fieldLocal", "0");
       setNotice("");
       apply(data);
-      if (data.liveStreaming) await startWatch(data);
+      if (data.liveStreaming) await shareOnce();
     } catch (err) {
       if (!isOfflineError(err)) {
         Alert.alert("Could not start", err instanceof Error ? err.message : "Try again.");
@@ -304,9 +262,9 @@ export function FieldProvider({ children }: { children: ReactNode }) {
       await persistSet("fieldLocal", "1");
       apply(local);
       setNotice("No network. GPS stays on this phone and uploads when you are back online.");
-      if (local.liveStreaming) await startWatch(local);
+      if (local.liveStreaming) await shareOnce();
     }
-  }, [accessToken, apply, startWatch, user?.liveLocationEnabled]);
+  }, [accessToken, apply, shareOnce, user?.liveLocationEnabled]);
 
   const end = useCallback(async () => {
     if (!accessToken) return;

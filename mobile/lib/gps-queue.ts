@@ -9,6 +9,7 @@ export type GpsPoint = {
   heading?: number;
   mocked?: boolean;
   capturedAt: string;
+  event?: "FIELD_START" | "VISIT_START" | "VISIT_COMPLETE" | "LOCATION";
 };
 
 let writeChain: Promise<unknown> = Promise.resolve();

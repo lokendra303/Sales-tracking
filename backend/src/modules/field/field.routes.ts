@@ -16,6 +16,7 @@ const pointSchema = z.object({
   mocked: z.boolean().optional(),
   battery: z.number().int().min(0).max(100).optional(),
   capturedAt: z.string().optional(),
+  event: z.enum(["FIELD_START", "VISIT_START", "VISIT_COMPLETE", "LOCATION"]).optional(),
 });
 
 fieldRouter.get(
@@ -61,6 +62,21 @@ fieldRouter.post(
       roles: req.auth!.roles,
       ...body,
     });
+    res.json({ success: true, data });
+  }),
+);
+
+fieldRouter.get(
+  "/field/activity",
+  requireRole("MANAGER"),
+  asyncHandler(async (req, res) => {
+    const query = z
+      .object({
+        userId: z.coerce.number().int().positive(),
+        date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      })
+      .parse(req.query);
+    const data = await field.listActivity(req.auth!.tenantId, req.auth!.roles, query.userId, query.date);
     res.json({ success: true, data });
   }),
 );

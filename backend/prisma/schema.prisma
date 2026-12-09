@@ -46,6 +46,7 @@ model Tenant {
   visits            Visit[]
   locationSessions  LocationSession[]
   locationLogs      LocationLog[]
+  locationAudits    LocationAudit[]
   sales             Sale[]
   monthlyTargets    MonthlyTarget[]
 
@@ -124,6 +125,7 @@ model User {
   visits            Visit[]
   locationSessions  LocationSession[]
   locationLogs      LocationLog[]
+  locationAudits    LocationAudit[]
   sales             Sale[]
   monthlyTargets    MonthlyTarget[]
 
@@ -643,4 +645,25 @@ model LocationLog {
   @@index([sessionId, capturedAt])
   @@index([tenantId, userId, receivedAt])
   @@map("locationlog")
+}
+
+model LocationAudit {
+  id         Int      @id @default(autoincrement())
+  tenantId   Int
+  userId     Int
+  sessionId  Int?
+  visitId    Int?
+  event      String   @db.VarChar(32)
+  note       String?  @db.VarChar(200)
+  lat        Decimal  @db.Decimal(10, 7)
+  lng        Decimal  @db.Decimal(10, 7)
+  accuracy   Decimal? @db.Decimal(8, 2)
+  capturedAt DateTime
+  createdAt  DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, userId, capturedAt])
+  @@map("locationaudit")
 }
