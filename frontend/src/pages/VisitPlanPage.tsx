@@ -498,19 +498,23 @@ export function VisitPlanPage() {
         </section>
       ) : (
         <>
-          <div className="plan-counts" style={{ margin: "8px 0 16px" }}>
-            <span>
-              <strong>{people.length}</strong> people
-            </span>
-            <span>
-              <strong>{totals.leads}</strong> leads today
-            </span>
-            <span className="on">
-              <strong>{totals.done}</strong> done
-            </span>
-            <span>
-              <strong>{totals.left}</strong> left
-            </span>
+          <div className="summary-row">
+            <div>
+              <span className="kicker">People</span>
+              <strong>{people.length}</strong>
+            </div>
+            <div>
+              <span className="kicker">Leads today</span>
+              <strong>{totals.leads}</strong>
+            </div>
+            <div>
+              <span className="kicker">Done</span>
+              <strong>{totals.done}</strong>
+            </div>
+            <div>
+              <span className="kicker">Left</span>
+              <strong>{totals.left}</strong>
+            </div>
           </div>
           <div className="plan-grid">
             {people.map((person) => {

@@ -38,12 +38,14 @@ export function MapPage() {
   const liveOn = Boolean(user?.liveLocationEnabled);
   const visible = typeof exec === "number" ? people.filter((person) => person.userId === exec) : people;
   const pins = visible
-    .filter((person) => person.liveStreaming && person.lastLat != null && person.lastLng != null)
+    .filter((person) => person.lastLat != null && person.lastLng != null)
     .map((person) => ({
-      lat: person.lastLat as number,
-      lng: person.lastLng as number,
+      lat: Number(person.lastLat),
+      lng: Number(person.lastLng),
       label: person.name,
-      extra: age(person.lastSeenAgeSeconds),
+      extra: person.lastAccuracy != null ? `±${Math.round(person.lastAccuracy)} m · ${age(person.lastSeenAgeSeconds)}` : age(person.lastSeenAgeSeconds),
+      accuracy: person.lastAccuracy,
+      named: true,
     }));
 
   return (
@@ -56,22 +58,37 @@ export function MapPage() {
       </p>
       <ExecFilter people={executives} value={exec} onChange={setExec} />
       {error ? <p className="error">{error}</p> : null}
-      {liveOn ? <MapView pins={pins} height={520} /> : <div className="card muted">Map stays empty until live location is On.</div>}
-      <div className="list">
-        {visible.map((person) => (
-          <article key={person.userId} className="card person">
-            <div>
-              <strong>{person.name}</strong>
-              <div className="muted">
-                {person.fieldStatus === "ACTIVE" ? `In field · ${person.durationMinutes} min` : "Not in field"}
-                {person.lastSeenAt ? ` · ${age(person.lastSeenAgeSeconds)}` : ""}
+      <div className="map-layout">
+        {liveOn ? <MapView pins={pins} height={560} /> : <div className="card muted">Map stays empty until live location is On.</div>}
+        <div className="list map-roster">
+          {visible.map((person) => (
+            <article key={person.userId} className="card person">
+              <div>
+                <strong>{person.name}</strong>
+                <div className="muted">
+                  {person.fieldStatus === "ACTIVE" ? `In field · ${person.durationMinutes} min` : "Not in field"}
+                  {person.lastSeenAt ? ` · ${age(person.lastSeenAgeSeconds)}` : ""}
+                  {person.lastLat != null && person.lastLng != null
+                    ? ` · ${Number(person.lastLat).toFixed(6)}, ${Number(person.lastLng).toFixed(6)}`
+                    : ""}
+                  {person.lastAccuracy != null ? ` · ±${Math.round(person.lastAccuracy)} m` : ""}
+                </div>
               </div>
-            </div>
-            <span className={person.liveStreaming ? "on" : "off"}>
-              {person.liveStreaming ? "Live" : liveOn ? "No stream" : "Live off"}
-            </span>
-          </article>
-        ))}
+              <span className={person.liveStreaming ? "on" : person.fieldStatus === "ACTIVE" ? "muted" : "off"}>
+                {person.liveStreaming
+                  ? "Live"
+                  : person.fieldStatus === "ACTIVE"
+                    ? person.lastLat == null
+                      ? "No GPS"
+                      : "Last fix"
+                    : liveOn
+                      ? "Not live"
+                      : "Live off"}
+              </span>
+            </article>
+          ))}
+          {!visible.length ? <p className="muted empty-row">No one in this view.</p> : null}
+        </div>
       </div>
     </div>
   );

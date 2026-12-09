@@ -41,7 +41,13 @@ export function SalesPage() {
       <h1>Sales</h1>
       <p className="muted">Recorded as amount + note. Pick an executive to see only their sales.</p>
       <ExecFilter people={people} value={exec} onChange={setExec} />
-      <p className="stat">₹{total.toLocaleString("en-IN")}</p>
+      <div className="summary-row">
+        <div>
+          <span className="kicker">Last 30 days</span>
+          <strong>₹{total.toLocaleString("en-IN")}</strong>
+          <span className="muted">{sales.length} recorded</span>
+        </div>
+      </div>
       <div className="list">
         {sales.map((sale) => {
           const bill = bills[sale.id];

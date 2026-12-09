@@ -195,6 +195,7 @@ beatRouter.patch(
       .object({
         name: z.string().min(2).max(120).optional(),
         assigneeId: z.number().int().positive().nullable().optional(),
+        hqId: z.number().int().positive().nullable().optional(),
         territory: z.string().max(160).nullable().optional(),
         notes: z.string().max(2000).nullable().optional(),
       })

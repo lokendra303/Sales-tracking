@@ -38,9 +38,7 @@ type Place = {
   approvalStatus?: string;
   assigneeId?: number | null;
 };
-type DayMap = Record<number, { beatId: number; beatName: string } | null>;
 
-const CYCLE_PRESETS = [7, 15, 20, 30];
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
 const DAY_LABEL = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -57,13 +55,6 @@ function formatPlanDate(iso: string, withYear = false) {
 function isoToday() {
   const n = new Date();
   return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-${String(n.getDate()).padStart(2, "0")}`;
-}
-
-function dateForDayIndex(startDate: string, dayIndex: number) {
-  const [y, m, d] = startDate.split("-").map(Number);
-  const next = new Date(y, m - 1, d);
-  next.setDate(next.getDate() + dayIndex);
-  return `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, "0")}-${String(next.getDate()).padStart(2, "0")}`;
 }
 
 function AssignmentCalendar({
@@ -129,15 +120,9 @@ function AssignmentCalendar({
 
 export function BeatPage() {
   const { accessToken } = useAuth();
-  const [tab, setTab] = useState<"beats" | "schedule">("beats");
   const [people, setPeople] = useState<Person[]>([]);
-  const [userId, setUserId] = useState<number | null>(null);
   const [beats, setBeats] = useState<Beat[]>([]);
   const [selectedBeatId, setSelectedBeatId] = useState<number | null>(null);
-  const [days, setDays] = useState<DayMap>({});
-  const [cycleLength, setCycleLength] = useState(15);
-  const [startDate, setStartDate] = useState(isoToday());
-  const [todayIndex, setTodayIndex] = useState<number | null>(null);
   const [places, setPlaces] = useState<Place[]>([]);
   const [q, setQ] = useState("");
   const [newName, setNewName] = useState("");
@@ -158,7 +143,9 @@ export function BeatPage() {
   const [manageHqs, setManageHqs] = useState(false);
   const [detailTab, setDetailTab] = useState<"shops" | "plan">("shops");
   const [planMode, setPlanMode] = useState<"dates" | "repeat">("dates");
-  const [addStopOpen, setAddStopOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [nameDraft, setNameDraft] = useState("");
+  const [hqEdit, setHqEdit] = useState<number | "">("");
   /** Draft salesperson before OK — selecting a name alone does not save. */
   const [assigneeDraft, setAssigneeDraft] = useState<number | "">("");
 
@@ -169,13 +156,6 @@ export function BeatPage() {
     if (hqFilter === "none") return !beat.hqId;
     return beat.hqId === Number(hqFilter);
   };
-
-  const personBeats = useMemo(
-    () => beats.filter((b) => b.assigneeId === userId && matchesHq(b)),
-    // matchesHq closes over hqFilter
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [beats, userId, hqFilter],
-  );
 
   const listedBeats = useMemo(
     () => beats.filter((b) => matchesHq(b)),
@@ -228,7 +208,6 @@ export function BeatPage() {
     if (!accessToken) return;
     const data = await api<{ date: string; people: Person[] }>("/beat", { token: accessToken });
     setPeople(data.people ?? []);
-    if (!userId && data.people[0]) setUserId(data.people[0].userId);
   }
 
   async function loadHqs() {
@@ -243,30 +222,6 @@ export function BeatPage() {
     setBeats(data);
     if (selectedBeatId && !data.some((b) => b.id === selectedBeatId)) setSelectedBeatId(null);
     if (!selectedBeatId && data[0]) setSelectedBeatId(data[0].id);
-  }
-
-  async function loadSchedule(uid: number) {
-    if (!accessToken) return;
-    const data = await api<{
-      userId: number;
-      cycleLength: number;
-      startDate: string;
-      todayIndex: number | null;
-      days?: DayMap;
-      week?: DayMap;
-    }>(`/beat/schedule?userId=${uid}`, { token: accessToken });
-    const length = data.cycleLength || 15;
-    setCycleLength(length);
-    setStartDate(data.startDate || isoToday());
-    setTodayIndex(data.todayIndex ?? null);
-    const next: DayMap = {};
-    for (let i = 0; i < length; i++) next[i] = null;
-    const source = data.days ?? data.week ?? {};
-    for (const [k, v] of Object.entries(source)) {
-      const idx = Number(k);
-      if (idx >= 0 && idx < length) next[idx] = v;
-    }
-    setDays(next);
   }
 
   async function loadPlaces() {
@@ -284,11 +239,6 @@ export function BeatPage() {
       setError(err instanceof Error ? err.message : "Could not load."),
     );
   }, [accessToken]);
-
-  useEffect(() => {
-    if (!accessToken || !userId) return;
-    loadSchedule(userId).catch(() => undefined);
-  }, [accessToken, userId]);
 
   // Only reset the Days tab when switching beats. Refreshing after assign/OK used to wipe
   // unsaved calendar clicks, so Visit plan never got today’s date.
@@ -308,6 +258,19 @@ export function BeatPage() {
   useEffect(() => {
     setAssigneeDraft(selected?.assigneeId ?? "");
   }, [selected?.id, selected?.assigneeId]);
+
+  useEffect(() => {
+    setEditOpen(false);
+  }, [selectedBeatId]);
+
+  useEffect(() => {
+    if (!editOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setEditOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [editOpen]);
 
   async function addHq() {
     if (!accessToken || !hqDraft.trim()) return;
@@ -421,6 +384,44 @@ export function BeatPage() {
     const saved = [...(against ?? [])].sort().join(",");
     const draft = [...planDates].sort().join(",");
     return saved !== draft;
+  }
+
+  function openEdit() {
+    if (!selected) return;
+    setNameDraft(selected.name);
+    setHqEdit(selected.hqId ?? "");
+    setAssigneeDraft(selected.assigneeId ?? "");
+    setDetailTab("shops");
+    setEditOpen(true);
+  }
+
+  async function saveIdentity() {
+    if (!accessToken || !selected) return;
+    const name = nameDraft.trim();
+    if (name.length < 2) {
+      setError("Give the beat a name.");
+      return;
+    }
+    const hqId = hqEdit === "" ? null : hqEdit;
+    if (name === selected.name && (selected.hqId ?? null) === hqId) {
+      setNotice("Name and headquarters are already saved.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      await api(`/beats/${selected.id}`, {
+        method: "PATCH",
+        token: accessToken,
+        body: JSON.stringify({ name, hqId }),
+      });
+      setNotice(`Saved “${name}”.`);
+      await Promise.all([loadBeats(), loadHqs()]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save the beat.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function assignBeat(assigneeId: number | null) {
@@ -572,88 +573,14 @@ export function BeatPage() {
     }
   }
 
-  function resizeCycle(length: number) {
-    const n = Math.min(90, Math.max(1, Math.floor(length) || 1));
-    setCycleLength(n);
-    setDays((prev) => {
-      const next: DayMap = {};
-      for (let i = 0; i < n; i++) next[i] = prev[i] ?? null;
-      return next;
-    });
-  }
-
-  async function saveSchedule() {
-    if (!accessToken || !userId) return;
-    setBusy(true);
-    setError("");
-    try {
-      const payload: Record<string, number | null> = {};
-      for (let d = 0; d < cycleLength; d++) payload[String(d)] = days[d]?.beatId ?? null;
-      const data = await api<{
-        cycleLength: number;
-        startDate: string;
-        todayIndex: number | null;
-        days?: DayMap;
-        week?: DayMap;
-      }>("/beat/schedule", {
-        method: "PUT",
-        token: accessToken,
-        body: JSON.stringify({
-          userId,
-          cycleLength,
-          startDate,
-          days: payload,
-        }),
-      });
-      setCycleLength(data.cycleLength);
-      setStartDate(data.startDate);
-      setTodayIndex(data.todayIndex ?? null);
-      const next: DayMap = {};
-      for (let i = 0; i < data.cycleLength; i++) next[i] = null;
-      for (const [k, v] of Object.entries(data.days ?? data.week ?? {})) {
-        const idx = Number(k);
-        if (idx >= 0 && idx < data.cycleLength) next[idx] = v;
-      }
-      setDays(next);
-      setNotice(`${data.cycleLength}-day schedule saved. The phone picks today’s beat from this cycle.`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save schedule.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  function setDayBeat(dayIndex: number, beatId: number | null) {
-    const found = personBeats.find((b) => b.id === beatId) ?? null;
-    setDays((prev) => ({
-      ...prev,
-      [dayIndex]: found ? { beatId: found.id, beatName: found.name } : null,
-    }));
-  }
-
   return (
     <div className="page wide beat-desk">
-      <div className="beat-head">
-        <div>
-          <p className="kicker">Field plan</p>
-          <h1>Beats</h1>
-        </div>
-        <div className="toolbar" style={{ margin: 0 }}>
-          <button className={`btn ${tab === "beats" ? "blue" : ""}`} type="button" onClick={() => setTab("beats")}>
-            Beats
-          </button>
-          <button className={`btn ${tab === "schedule" ? "blue" : ""}`} type="button" onClick={() => setTab("schedule")}>
-            Schedule
-          </button>
-        </div>
-      </div>
-      <p className="muted">Choose a headquarters, open a beat, then add shops or set the days.</p>
       {notice ? <p className="on">{notice}</p> : null}
       {error ? <p className="error">{error}</p> : null}
 
-      {tab === "beats" ? (
-          <section>
+      <section>
             <div className="hq-bar">
+              <h1>Beats</h1>
               <label className="hq-filter">
                 <span>Headquarters</span>
                 <select value={hqFilter} onChange={(event) => setHqFilter(event.target.value)}>
@@ -767,15 +694,23 @@ export function BeatPage() {
                   {listedBeats.map((b) => (
                     <div
                       key={b.id}
-                      className={`card beat-row pick ${selectedBeatId === b.id ? "picked" : ""}`}
+                      className={`beat-row pick ${selectedBeatId === b.id ? "picked" : ""}`}
+                      role="button"
+                      tabIndex={0}
+                      aria-pressed={selectedBeatId === b.id}
                       onClick={() => setSelectedBeatId(b.id)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault();
+                          setSelectedBeatId(b.id);
+                        }
+                      }}
                     >
                       <span>
                         <strong>{b.name}</strong>
-                        <div className="muted">
-                          {b.assigneeName ?? "No salesperson"} · {b.size} shops
-                        </div>
+                        <div className="muted">{b.assigneeName ?? "No salesperson"}</div>
                       </span>
+                      <em>{b.size}</em>
                     </div>
                   ))}
                   {!listedBeats.length ? (
@@ -793,17 +728,92 @@ export function BeatPage() {
                   <div className="beat-panel-head">
                     <div>
                       <h2 style={{ margin: 0 }}>{selected.name}</h2>
-                      <p className="muted">
-                        {selected.territory || "No HQ"} · {selected.size} shop{selected.size === 1 ? "" : "s"}
-                      </p>
                     </div>
-                    {selected.size === 0 ? (
-                      <button className="btn red" type="button" disabled={busy} onClick={() => removeBeat()}>
-                        Delete beat
-                      </button>
-                    ) : null}
+                    <button className="btn green" type="button" onClick={openEdit}>
+                      Edit
+                    </button>
                   </div>
-                  <div className="beat-assign-row">
+                  <div className="beat-facts">
+                    <div>
+                      <span>Salesperson</span>
+                      <strong>{selected.assigneeName ?? "Not assigned"}</strong>
+                    </div>
+                    <div>
+                      <span>Headquarters</span>
+                      <strong>{selected.territory || "None"}</strong>
+                    </div>
+                    <div>
+                      <span>Days</span>
+                      <strong>
+                        {(selected.planDates ?? []).length
+                          ? (selected.planDates ?? [])
+                              .slice(0, 4)
+                              .map((iso) => formatPlanDate(iso))
+                              .join(", ") +
+                            ((selected.planDates ?? []).length > 4 ? ` +${(selected.planDates ?? []).length - 4}` : "")
+                          : selected.repeatDays?.length
+                            ? (selected.repeatEvery && selected.repeatEvery !== 7
+                                ? `Every ${selected.repeatEvery} days`
+                                : `Weekly · ${selected.repeatDays.map((day) => DAY_LABEL[day] ?? day).join(", ")}`)
+                            : "Not set"}
+                      </strong>
+                    </div>
+                  </div>
+                  <div className="list beat-shops">
+                    {selected.members.map((stop) => (
+                      <article key={stop.id} className="beat-shop">
+                        <span>{stop.sequence}</span>
+                        <div>
+                          <strong>{stop.name}</strong>
+                          <div className="muted">
+                            {[stop.phone, stop.city, stop.address].filter(Boolean).join(" · ") || "No phone or address"}
+                          </div>
+                        </div>
+                      </article>
+                    ))}
+                    {!selected.members.length ? <p className="muted">No shops on this beat yet. Use Edit to add them.</p> : null}
+                  </div>
+                </section>
+              ) : (
+                <section className="card beat-panel">
+                  <h2>Open a beat</h2>
+                  <p className="muted">Pick a beat on the left to see its shops.</p>
+                </section>
+              )}
+            </div>
+          </section>
+          {editOpen && selected ? (
+            <div className="plan-unassign-mask" role="dialog" aria-modal="true" aria-labelledby="beat-edit-title" onClick={() => setEditOpen(false)}>
+              <section className="card beat-editor" onClick={(event) => event.stopPropagation()}>
+                <div className="beat-panel-head">
+                  <h2 id="beat-edit-title" style={{ margin: 0 }}>
+                    Edit {selected.name}
+                  </h2>
+                  <button className="btn" type="button" onClick={() => setEditOpen(false)}>
+                    Close
+                  </button>
+                </div>
+                <div className="beat-editor-body">
+                  <div className="beat-edit-form">
+                    <label className="muted beat-assign-label">
+                      Beat name
+                      <input value={nameDraft} onChange={(event) => setNameDraft(event.target.value)} disabled={busy} />
+                    </label>
+                    <label className="muted beat-assign-label">
+                      Headquarters
+                      <select
+                        value={hqEdit}
+                        onChange={(event) => setHqEdit(event.target.value ? Number(event.target.value) : "")}
+                        disabled={busy}
+                      >
+                        <option value="">No HQ</option>
+                        {hqs.map((hq) => (
+                          <option key={hq.id} value={hq.id}>
+                            {hq.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
                     <label className="muted beat-assign-label">
                       Salesperson
                       <select
@@ -819,48 +829,82 @@ export function BeatPage() {
                         ))}
                       </select>
                     </label>
-                    <button
-                      className="btn green"
-                      type="button"
-                      disabled={
-                        busy ||
-                        ((selected.assigneeId ?? "") === assigneeDraft && !datesDirty(selected.planDates))
-                      }
-                      onClick={() => assignBeat(assigneeDraft === "" ? null : assigneeDraft)}
-                    >
-                      OK
-                    </button>
-                  </div>
-                  <p className="muted" style={{ marginTop: 0 }}>
-                    Click dates on Days, pick the salesperson, then OK — that locks both.
-                  </p>
-                  <div className="beat-tabs">
-                    <button type="button" className={detailTab === "shops" ? "chip on" : "chip"} onClick={() => setDetailTab("shops")}>
-                      Shops
-                    </button>
-                    <button type="button" className={detailTab === "plan" ? "chip on" : "chip"} onClick={() => setDetailTab("plan")}>
-                      Days
-                    </button>
-                  </div>
-
-                  {detailTab === "shops" ? (
-                    <>
-                      <div className="toolbar" style={{ marginTop: 0 }}>
-                        <button className="btn green" type="button" onClick={() => setAddStopOpen((open) => !open)}>
-                          {addStopOpen ? "Close" : "Add shop"}
+                    <div className="beat-edit-actions">
+                      <button className="btn green" type="button" disabled={busy} onClick={saveIdentity}>
+                        Save
+                      </button>
+                      <button
+                        className="btn"
+                        type="button"
+                        disabled={
+                          busy ||
+                          ((selected.assigneeId ?? "") === assigneeDraft && !datesDirty(selected.planDates))
+                        }
+                        onClick={() => assignBeat(assigneeDraft === "" ? null : assigneeDraft)}
+                      >
+                        Assign
+                      </button>
+                      {selected.size === 0 ? (
+                        <button className="btn red" type="button" disabled={busy} onClick={() => removeBeat()}>
+                          Delete
                         </button>
-                      </div>
-                      {addStopOpen ? (
-                        <>
+                      ) : null}
+                    </div>
+                  </div>
+                  <div className="beat-edit-work">
+                    <div className="beat-tabs">
+                      <button type="button" className={detailTab === "shops" ? "chip on" : "chip"} onClick={() => setDetailTab("shops")}>
+                        Shops · {selected.size}
+                      </button>
+                      <button type="button" className={detailTab === "plan" ? "chip on" : "chip"} onClick={() => setDetailTab("plan")}>
+                        Days
+                      </button>
+                    </div>
+                    {detailTab === "shops" ? (
+                      <div className="beat-edit-split">
+                        <div className="beat-edit-col">
+                          <strong>On this beat</strong>
+                          <div className="list beat-edit-list">
+                            {selected.members.map((stop, index) => (
+                              <article key={stop.id} className="person stop-row beat-edit-stop">
+                                <div>
+                                  <strong>
+                                    {stop.sequence}. {stop.name}
+                                  </strong>
+                                  <div className="muted">{[stop.phone, stop.city].filter(Boolean).join(" · ") || "—"}</div>
+                                </div>
+                                <div className="seq-btns">
+                                  <button className="ghost" type="button" onClick={() => moveMember(index, -1)} disabled={index === 0 || busy}>
+                                    Up
+                                  </button>
+                                  <button
+                                    className="ghost"
+                                    type="button"
+                                    onClick={() => moveMember(index, 1)}
+                                    disabled={index === selected.members.length - 1 || busy}
+                                  >
+                                    Down
+                                  </button>
+                                  <button className="link" type="button" onClick={() => removeMember(stop.id)} disabled={busy}>
+                                    Remove
+                                  </button>
+                                </div>
+                              </article>
+                            ))}
+                            {!selected.members.length ? <p className="muted">No shops yet. Add a lead from the list on the right.</p> : null}
+                          </div>
+                        </div>
+                        <div className="beat-edit-col">
+                          <strong>Add a lead</strong>
                           <input
                             className="search"
                             value={q}
                             onChange={(e) => setQ(e.target.value)}
-                            placeholder="Search lead or customer"
+                            placeholder="Search name or phone"
                           />
-                          <div className="list stop-scroll">
-                            {available.slice(0, 12).map((place) => (
-                              <article key={`${place.kind}-${place.id}`} className="card person stop-row">
+                          <div className="list beat-edit-list">
+                            {available.slice(0, 40).map((place) => (
+                              <article key={`${place.kind}-${place.id}`} className="person stop-row beat-edit-stop">
                                 <div>
                                   <strong>{place.name}</strong>
                                   <div className="muted">
@@ -873,43 +917,12 @@ export function BeatPage() {
                                 </button>
                               </article>
                             ))}
-                            {!available.length ? <p className="muted">Everyone matching is already on this beat.</p> : null}
+                            {!available.length ? <p className="muted">No matching leads left to add.</p> : null}
                           </div>
-                        </>
-                      ) : null}
-                      <div className="list">
-                        {selected.members.map((stop, index) => (
-                          <article key={stop.id} className="card person stop-row">
-                            <div>
-                              <strong>
-                                {stop.sequence}. {stop.name}
-                              </strong>
-                              <div className="muted">{[stop.phone, stop.city].filter(Boolean).join(" · ") || "—"}</div>
-                              {stop.address ? <div className="muted">{stop.address}</div> : null}
-                            </div>
-                            <div className="seq-btns">
-                              <button className="ghost" type="button" onClick={() => moveMember(index, -1)} disabled={index === 0 || busy}>
-                                Up
-                              </button>
-                              <button
-                                className="ghost"
-                                type="button"
-                                onClick={() => moveMember(index, 1)}
-                                disabled={index === selected.members.length - 1 || busy}
-                              >
-                                Down
-                              </button>
-                              <button className="link" type="button" onClick={() => removeMember(stop.id)} disabled={busy}>
-                                Remove
-                              </button>
-                            </div>
-                          </article>
-                        ))}
-                        {!selected.members.length ? <p className="muted">No shops on this beat yet.</p> : null}
+                        </div>
                       </div>
-                    </>
-                  ) : (
-                    <>
+                    ) : (
+                      <div className="beat-edit-days">
                       <div className="beat-plan-modes">
                         <button
                           type="button"
@@ -930,7 +943,7 @@ export function BeatPage() {
                       {planMode === "dates" ? (
                         <div className="beat-plan-box">
                           <p className="muted beat-plan-help">
-                            Tap days → choose salesperson → <strong>OK</strong>. Same day can have several beats.
+                            Tap the dates, then press Assign. Several beats can share a day.
                           </p>
                           <AssignmentCalendar
                             month={calMonth}
@@ -1049,105 +1062,13 @@ export function BeatPage() {
                           ) : null}
                         </div>
                       )}
-                    </>
-                  )}
-                </section>
-              ) : (
-                <section className="card beat-panel">
-                  <h2>Open a beat</h2>
-                  <p className="muted">Pick a beat on the left to see its shops and days.</p>
-                </section>
-              )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </section>
             </div>
-          </section>
-        ) : (
-          <section>
-            <h2>Schedule</h2>
-            <p className="muted">
-              The repeating plan on a beat already repeats every 2 to 30 days. Saving a different cycle here replaces that plan.
-            </p>
-            <label className="muted">
-              Salesperson{" "}
-              <select value={userId ?? ""} onChange={(e) => setUserId(e.target.value ? Number(e.target.value) : null)}>
-                <option value="">Select a salesperson</option>
-                {people.map((person) => (
-                  <option key={person.userId} value={person.userId}>
-                    {person.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <div className="toolbar">
-              <label className="muted">
-                Cycle days{" "}
-                <input
-                  type="number"
-                  min={1}
-                  max={90}
-                  value={cycleLength}
-                  onChange={(e) => resizeCycle(Number(e.target.value))}
-                  style={{ width: 72 }}
-                />
-              </label>
-              {CYCLE_PRESETS.map((n) => (
-                <button
-                  key={n}
-                  className={`btn ${cycleLength === n ? "blue" : ""}`}
-                  type="button"
-                  onClick={() => resizeCycle(n)}
-                >
-                  {n}d
-                </button>
-              ))}
-              <label className="muted">
-                Start{" "}
-                <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
-              </label>
-            </div>
-            {todayIndex != null ? (
-              <p className="on">
-                Today is day {todayIndex + 1} of {cycleLength} in this cycle
-                {days[todayIndex]?.beatName ? ` → ${days[todayIndex]?.beatName}` : " → Off"}.
-              </p>
-            ) : (
-              <p className="muted">Today is before the cycle start date — no beat until start.</p>
-            )}
-            {!personBeats.length ? (
-              <p className="error">Create at least one beat for this salesperson first.</p>
-            ) : (
-              <div className="list">
-                {Array.from({ length: cycleLength }, (_, dayIndex) => (
-                  <article
-                    key={dayIndex}
-                    className={`card person ${todayIndex === dayIndex ? "picked" : ""}`}
-                  >
-                    <div style={{ minWidth: 110 }}>
-                      <strong>Day {dayIndex + 1}</strong>
-                      <div className="muted small">{dateForDayIndex(startDate, dayIndex)}</div>
-                    </div>
-                    <select
-                      value={days[dayIndex]?.beatId ?? ""}
-                      onChange={(e) => setDayBeat(dayIndex, e.target.value ? Number(e.target.value) : null)}
-                      style={{ flex: 1 }}
-                    >
-                      <option value="">Off</option>
-                      {personBeats.map((b) => (
-                        <option key={b.id} value={b.id}>
-                          {b.name} ({b.size})
-                        </option>
-                      ))}
-                    </select>
-                  </article>
-                ))}
-              </div>
-            )}
-            <div className="toolbar" style={{ marginTop: 12 }}>
-              <button className="btn green" type="button" disabled={busy || !userId} onClick={saveSchedule}>
-                Save schedule
-              </button>
-            </div>
-          </section>
-        )}
+          ) : null}
     </div>
   );
 }

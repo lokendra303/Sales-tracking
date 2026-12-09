@@ -80,21 +80,21 @@ export function ReportsPage() {
       </div>
 
       {funnel ? (
-        <div className="grid">
-          <article className="card">
-            <h2>Funnel · 30 days</h2>
-            <p className="stat">{funnel.leads}</p>
-            <p className="muted">Leads created</p>
+        <div className="dash-kpis">
+          <article className="card kpi">
+            <span className="kicker">Leads · 30 days</span>
+            <span className="stat">{funnel.leads}</span>
+            <span className="muted">Created</span>
           </article>
-          <article className="card">
-            <h2>Visited</h2>
-            <p className="stat">{funnel.visited}</p>
-            <p className="muted">{funnel.leadToVisitPercent}% of leads</p>
+          <article className="card kpi">
+            <span className="kicker">Visited</span>
+            <span className="stat">{funnel.visited}</span>
+            <span className="muted">{funnel.leadToVisitPercent}% of leads</span>
           </article>
-          <article className="card">
-            <h2>Sold</h2>
-            <p className="stat">{funnel.sold}</p>
-            <p className="muted">{funnel.visitToSalePercent}% of visits · ₹{funnel.salesAmount.toLocaleString("en-IN")}</p>
+          <article className="card kpi">
+            <span className="kicker">Sold</span>
+            <span className="stat">{funnel.sold}</span>
+            <span className="muted">{funnel.visitToSalePercent}% of visits · ₹{funnel.salesAmount.toLocaleString("en-IN")}</span>
           </article>
         </div>
       ) : null}

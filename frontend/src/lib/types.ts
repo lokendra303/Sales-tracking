@@ -74,6 +74,7 @@ export type FieldTeammate = {
   liveStreaming: boolean;
   lastLat: number | null;
   lastLng: number | null;
+  lastAccuracy: number | null;
   durationMinutes: number;
 };
 

@@ -98,6 +98,17 @@ async function issueTokens(userId: number, tenantId: number, roles: RoleCode[], 
   return { accessToken, refreshToken };
 }
 
+const PHONE_TAKEN = "This mobile number is already registered. Login uses the number, so it can belong to only one company.";
+
+/** Login is by mobile number alone, so the number cannot exist on two companies. */
+export async function assertPhoneAvailable(phone: string, exceptUserId?: number) {
+  const taken = await prisma.user.findFirst({
+    where: { phone, ...(exceptUserId ? { id: { not: exceptUserId } } : {}) },
+    select: { id: true },
+  });
+  if (taken) throw badRequest(PHONE_TAKEN);
+}
+
 export async function login(input: {
   phone: string;
   password: string;
@@ -106,15 +117,24 @@ export async function login(input: {
 }) {
   const phone = parseMobile(input.phone);
   if (!phone) throw badRequest("Enter a 10-digit mobile number.");
-  const user = await prisma.user.findFirst({
+  const users = await prisma.user.findMany({
     where: { phone },
     include: userInclude,
     orderBy: { id: "asc" },
   });
-
-  if (!user || !(await verifyPassword(input.password, user.passwordHash))) {
+  const matches = [];
+  for (const candidate of users) {
+    if (await verifyPassword(input.password, candidate.passwordHash)) matches.push(candidate);
+  }
+  if (matches.length === 0) {
     throw unauthorized("Wrong mobile number or password.");
   }
+  if (matches.length > 1) {
+    throw forbidden(
+      "This mobile number is registered on more than one company. Give each person their own number before anyone signs in with it.",
+    );
+  }
+  const user = matches[0];
 
   const roles = user.roles.map((item) => item.role.code);
   const isSystemAdmin = Boolean(user.platformAdmin) || roles.includes("ADMIN");
@@ -375,8 +395,7 @@ export async function register(input: {
   const phone = parseMobile(input.phone);
   const email = normalizeEmail(input.email);
   if (!phone) throw badRequest("Enter a 10-digit mobile number.");
-  const takenPhone = await prisma.user.findFirst({ where: { phone } });
-  if (takenPhone) throw badRequest("This mobile number is already registered.");
+  await assertPhoneAvailable(phone);
   const takenEmail = await prisma.user.findFirst({ where: { email } });
   if (takenEmail) throw badRequest("This email is already registered.");
   await consumeRegisterOtp(email, input.otp);
@@ -438,7 +457,7 @@ function maskEmail(email: string) {
   return `${tip}@${domain}`;
 }
 
-/** Prefer system admin when the same mobile exists on more than one desk account. */
+/** One mobile number is one desk account. A shared number must not reset the wrong company. */
 async function findDeskUserByPhone(phone: string) {
   const users = await prisma.user.findMany({
     where: {
@@ -449,7 +468,8 @@ async function findDeskUserByPhone(phone: string) {
     include: { roles: { include: { role: true } } },
     orderBy: [{ platformAdmin: "desc" }, { id: "asc" }],
   });
-  return users[0] ?? null;
+  if (users.length !== 1) return null;
+  return users[0];
 }
 
 /** Managers and admins only. OTP goes to the email already saved on the account. */
@@ -601,10 +621,7 @@ export async function updateOwnProfile(
   if (!current) throw unauthorized();
 
   if (input.phone && input.phone !== current.phone) {
-    const taken = await prisma.user.findFirst({
-      where: { tenantId: current.tenantId, phone: input.phone, id: { not: current.id } },
-    });
-    if (taken) throw badRequest("Another account already uses this mobile number.");
+    await assertPhoneAvailable(input.phone, current.id);
   }
   if (input.email) {
     const email = normalizeEmail(input.email);

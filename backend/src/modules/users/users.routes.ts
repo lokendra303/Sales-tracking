@@ -5,6 +5,7 @@ import { asyncHandler } from "../../lib/asyncHandler.js";
 import { requireAuth, requireRole } from "../../middleware/auth.js";
 import { badRequest, forbidden, notFound } from "../../lib/errors.js";
 import { passwordRecord } from "../../lib/hash.js";
+import { assertPhoneAvailable } from "../auth/auth.service.js";
 import { mobileSchema } from "../auth/auth.schema.js";
 import { RoleCode } from "@prisma/client";
 
@@ -153,8 +154,7 @@ usersRouter.post(
       throw forbidden("You can only add field executives or desk logins.");
     }
 
-    const phoneTaken = await prisma.user.findFirst({ where: { tenantId, phone: body.phone } });
-    if (phoneTaken) throw badRequest("A user with this mobile number already exists.");
+    await assertPhoneAvailable(body.phone);
 
     const email = body.email.trim().toLowerCase();
     const emailTaken = await prisma.user.findFirst({ where: { email } });
@@ -235,10 +235,7 @@ usersRouter.put(
     }
 
     if (body.phone && body.phone !== current.phone) {
-      const phoneTaken = await prisma.user.findFirst({
-        where: { tenantId, phone: body.phone, id: { not: current.id } },
-      });
-      if (phoneTaken) throw badRequest("Another account already uses this mobile number.");
+      await assertPhoneAvailable(body.phone, current.id);
     }
 
     if (body.email) {

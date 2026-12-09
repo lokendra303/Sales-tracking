@@ -1,34 +1,14 @@
 import { Suspense } from "react";
-import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useAuth } from "../lib/auth";
 import { isAdmin, isManager, isPlatformAdmin, roleLabel } from "../lib/roles";
-
-const titles: Record<string, string> = {
-  "/": "Overview",
-  "/team": "People",
-  "/beat": "Beat desk",
-  "/visit-plan": "Visit plan",
-  "/leads": "Pipeline",
-  "/new-leads": "New leads",
-  "/visits": "Visit proof",
-  "/sales": "Sales book",
-  "/map": "Live map",
-  "/reports": "Reports",
-  "/settings": "Company",
-  "/registrations": "Managers & companies",
-  "/profile": "Account",
-};
 
 export function AppLayout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
-  const location = useLocation();
   const admin = isAdmin(user?.roles);
   const manager = isManager(user?.roles);
   const platform = isPlatformAdmin(user);
-  const title =
-    titles[location.pathname] ||
-    (location.pathname.startsWith("/visits/") ? "Visit proof" : "SalesOrbit Desk");
 
   async function onLogout() {
     await logout();
@@ -49,15 +29,22 @@ export function AppLayout() {
           <NavLink to="/" end>
             Overview
           </NavLink>
-          {manager ? <NavLink to="/team">Team</NavLink> : null}
-          {manager ? <NavLink to="/beat">Beat desk</NavLink> : null}
-          {manager ? <NavLink to="/visit-plan">Visit plan</NavLink> : null}
-          {manager ? <NavLink to="/visits">Visit proof</NavLink> : null}
-          {manager ? <NavLink to="/sales">Sales book</NavLink> : null}
-          {manager ? <NavLink to="/map">Live map</NavLink> : null}
-          {manager ? <NavLink to="/leads">Pipeline</NavLink> : null}
-          {manager ? <NavLink to="/new-leads">New leads</NavLink> : null}
-          {manager ? <NavLink to="/reports">Reports</NavLink> : null}
+          {manager ? (
+            <>
+              <span className="nav-label">Plan</span>
+              <NavLink to="/team">Team</NavLink>
+              <NavLink to="/beat">Beat desk</NavLink>
+              <NavLink to="/visit-plan">Visit plan</NavLink>
+              <span className="nav-label">Review</span>
+              <NavLink to="/visits">Visit proof</NavLink>
+              <NavLink to="/sales">Sales book</NavLink>
+              <NavLink to="/map">Live map</NavLink>
+              <NavLink to="/leads">Pipeline</NavLink>
+              <NavLink to="/new-leads">New leads</NavLink>
+              <NavLink to="/reports">Reports</NavLink>
+            </>
+          ) : null}
+          {platform || admin || manager ? <span className="nav-label">Setup</span> : null}
           {platform ? <NavLink to="/registrations">Managers</NavLink> : null}
           {admin || manager ? <NavLink to="/settings">Company</NavLink> : null}
           <NavLink to="/profile">Account</NavLink>
@@ -73,12 +60,6 @@ export function AppLayout() {
         </div>
       </aside>
       <div className="workspace">
-        <header className="topbar">
-          <div>
-            <div className="kicker">Desk portal</div>
-            <div className="topbar-title">{title}</div>
-          </div>
-        </header>
         <main className="main">
           <Suspense fallback={<div className="center muted">Loading…</div>}>
             <Outlet />

@@ -127,7 +127,7 @@ model User {
   sales             Sale[]
   monthlyTargets    MonthlyTarget[]
 
-  @@unique([tenantId, phone])
+  @@unique([phone])
   @@unique([tenantId, employeeId])
   @@map("user")
 }

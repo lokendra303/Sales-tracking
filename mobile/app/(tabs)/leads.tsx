@@ -144,7 +144,7 @@ export default function LeadsScreen() {
   const [todayIds, setTodayIds] = useState<{ leads: Set<number>; customers: Set<number> } | null>(null);
   const [todayBeatName, setTodayBeatName] = useState<string | null>(null);
   const [upcomingDays, setUpcomingDays] = useState<UpcomingBeatDay[]>([]);
-  const [scope, setScope] = useState<"today" | "upcoming">("today");
+  const [scope, setScope] = useState<"today" | "upcoming" | "previous">("today");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [loading, setLoading] = useState(true);
 
@@ -221,8 +221,10 @@ export default function LeadsScreen() {
 
   const todayLeads = useMemo(() => {
     if (!sales || !todayIds) return ownLeads;
-    if (scope === "upcoming") {
-      return ownLeads.filter((lead) => (lead.beats ?? []).some((beat) => upcomingBeatIds.has(beat.id)));
+    const onUpcoming = (lead: Lead) => (lead.beats ?? []).some((beat) => upcomingBeatIds.has(beat.id));
+    if (scope === "upcoming") return ownLeads.filter(onUpcoming);
+    if (scope === "previous") {
+      return ownLeads.filter((lead) => !todayIds.leads.has(lead.id) && !onUpcoming(lead));
     }
     return ownLeads.filter((lead) => todayIds.leads.has(lead.id));
   }, [ownLeads, sales, todayIds, scope, upcomingBeatIds]);
@@ -306,12 +308,22 @@ export default function LeadsScreen() {
       padded={false}
       header={
         <ScreenHeader
-          title={sales ? (scope === "upcoming" ? "Upcoming leads" : "Today's leads") : "Leads"}
+          title={
+            sales
+              ? scope === "upcoming"
+                ? "Upcoming leads"
+                : scope === "previous"
+                  ? "Previous leads"
+                  : "Today's leads"
+              : "Leads"
+          }
           subtitle={
             sales
               ? scope === "upcoming"
                 ? "Next 30 days"
-                : todayBeatName || "Today's beat"
+                : scope === "previous"
+                  ? "Still assigned to you"
+                  : todayBeatName || "Today's beat"
               : `${visible.length} lead${visible.length === 1 ? "" : "s"}`
           }
           right={
@@ -343,6 +355,7 @@ export default function LeadsScreen() {
             <View style={styles.scopeRow}>
               <Chip label="Today" on={scope === "today"} onPress={() => setScope("today")} />
               <Chip label="Upcoming" on={scope === "upcoming"} onPress={() => setScope("upcoming")} />
+              <Chip label="Previous" on={scope === "previous"} onPress={() => setScope("previous")} />
               <Chip
                 label={filtersActive ? "Filtered" : "Filter"}
                 on={filtersOpen || filtersActive}
@@ -405,7 +418,11 @@ export default function LeadsScreen() {
               </View>
             ) : (
               <Text style={styles.searchNote}>
-                {scope === "upcoming" ? "Search stays on upcoming beats." : "Search stays on today's beat."}
+                {scope === "upcoming"
+                  ? "Search stays on upcoming beats."
+                  : scope === "previous"
+                    ? "Search stays on leads assigned to you."
+                    : "Search stays on today's beat."}
               </Text>
             )}
           </>
@@ -634,14 +651,20 @@ export default function LeadsScreen() {
                   ? searching
                     ? scope === "upcoming"
                       ? "No upcoming lead matches this search."
-                      : "No lead on today's beat matches this search."
+                      : scope === "previous"
+                        ? "No earlier lead assigned to you matches this search."
+                        : "No lead on today's beat matches this search."
                     : scope === "upcoming"
                       ? upcomingDays.length
                         ? emptyText[tab]
                         : "No upcoming beats yet. When a manager saves future dates, those shops show here."
-                      : !todayIds || (todayIds.leads.size === 0 && todayIds.customers.size === 0)
-                        ? "No shops on today's beat yet. They show here when a manager assigns today's beat."
-                        : emptyText[tab]
+                      : scope === "previous"
+                        ? rows.length
+                          ? emptyText[tab]
+                          : "No earlier leads are still assigned to you."
+                        : !todayIds || (todayIds.leads.size === 0 && todayIds.customers.size === 0)
+                          ? "No shops on today's beat yet. They show here when a manager assigns today's beat."
+                          : emptyText[tab]
                   : filter === "pending"
                     ? "No leads are waiting for approval."
                     : filter === "new"
@@ -672,7 +695,7 @@ const styles = StyleSheet.create({
   },
   pendingText: { flex: 1, color: colors.text, fontWeight: "700", fontSize: 13 },
   menus: { flexDirection: "row", gap: 8, zIndex: 2 },
-  scopeRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  scopeRow: { flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" },
   scopeMeta: { flex: 1, textAlign: "right", color: colors.muted, fontSize: 12, fontWeight: "600" },
   menu: { flex: 1 },
   menuOpen: { zIndex: 3 },

@@ -13,6 +13,22 @@ function durationMinutes(startedAt: Date, endedAt?: Date | null) {
   return Math.max(0, Math.round(((endedAt?.getTime() ?? Date.now()) - startedAt.getTime()) / 60000));
 }
 
+function acceptFix(
+  current: { lat: number; lng: number; accuracy: number | null } | null,
+  point: { lat: number; lng: number; accuracy?: number },
+) {
+  if (!current) return true;
+  const distance = haversineMeters(current, { lat: point.lat, lng: point.lng });
+  const next = point.accuracy ?? null;
+  if (next != null && (current.accuracy == null || next + 8 < current.accuracy)) return true;
+  const tight = next != null && next <= 40;
+  if (tight && distance >= 8) return true;
+  if (!tight && distance >= 200 && (next == null || current.accuracy == null || next <= current.accuracy + 20)) {
+    return true;
+  }
+  return false;
+}
+
 async function settingsFor(tenantId: number) {
   const settings = await prisma.tenantSettings.findUnique({ where: { tenantId } });
   return {
@@ -165,19 +181,32 @@ export async function addPoints(input: {
   }
 
   const receivedAt = new Date();
-  let lastLat = asNumber(current.session.lastLat);
-  let lastLng = asNumber(current.session.lastLng);
+  let trackLat = asNumber(current.session.lastLat);
+  let trackLng = asNumber(current.session.lastLng);
+  let pinLat = trackLat;
+  let pinLng = trackLng;
+  let pinAcc = asNumber(current.session.lastAccuracy);
   let stored = 0;
   let weakest = 0;
 
   for (const point of input.points) {
     weakest = Math.max(weakest, point.accuracy ?? 0);
     const farEnough =
-      lastLat == null ||
-      lastLng == null ||
-      haversineMeters({ lat: lastLat, lng: lastLng }, { lat: point.lat, lng: point.lng }) >= current.settings.moveMeters;
-    lastLat = point.lat;
-    lastLng = point.lng;
+      trackLat == null ||
+      trackLng == null ||
+      haversineMeters({ lat: trackLat, lng: trackLng }, { lat: point.lat, lng: point.lng }) >= current.settings.moveMeters;
+    trackLat = point.lat;
+    trackLng = point.lng;
+    if (
+      acceptFix(
+        pinLat == null || pinLng == null ? null : { lat: pinLat, lng: pinLng, accuracy: pinAcc },
+        point,
+      )
+    ) {
+      pinLat = point.lat;
+      pinLng = point.lng;
+      pinAcc = point.accuracy ?? pinAcc;
+    }
     if (!farEnough) continue;
     await prisma.locationLog.create({
       data: {
@@ -198,13 +227,12 @@ export async function addPoints(input: {
     stored += 1;
   }
 
-  const last = input.points[input.points.length - 1];
   const session = await prisma.locationSession.update({
     where: { id: current.session.id },
     data: {
-      lastLat: last.lat,
-      lastLng: last.lng,
-      lastAccuracy: last.accuracy,
+      lastLat: pinLat,
+      lastLng: pinLng,
+      lastAccuracy: pinAcc,
       lastSeenAt: receivedAt,
       pointCount: { increment: stored },
     },
@@ -232,22 +260,42 @@ export async function teamLocations(tenantId: number, roles: RoleCode[]) {
     orderBy: { name: "asc" },
   });
 
+  const cutoff = Date.now() - settings.autoCloseHours * 3600000;
+  const staleIds = people.flatMap((user) => {
+    const session = user.locationSessions[0];
+    if (!session || session.status !== "ACTIVE" || session.startedAt.getTime() >= cutoff) return [];
+    return [session.id];
+  });
+  if (staleIds.length) {
+    await prisma.locationSession.updateMany({
+      where: { id: { in: staleIds } },
+      data: { status: "ENDED", endedAt: new Date(), endedReason: "AUTO_CLOSE" },
+    });
+  }
+
+  const freshMs = Math.max(settings.intervalSeconds * 3, 15 * 60) * 1000;
   return people.map((user) => {
     const session = user.locationSessions[0];
-    const active = session?.status === "ACTIVE";
-    const liveStreaming = settings.liveLocationEnabled && active;
+    const closed = session ? staleIds.includes(session.id) : false;
+    const active = Boolean(session && session.status === "ACTIVE" && !closed);
+    const lat = asNumber(session?.lastLat);
+    const lng = asNumber(session?.lastLng);
+    const seen = session?.lastSeenAt ?? null;
+    const fresh = seen != null && Date.now() - seen.getTime() <= freshMs;
+    const hasFix = active && settings.liveLocationEnabled && lat != null && lng != null;
     return {
       userId: user.id,
       name: user.name,
       phone: user.phone,
-      fieldStatus: session ? session.status : "IDLE",
+      fieldStatus: closed ? "ENDED" : session ? session.status : "IDLE",
       startedAt: session?.startedAt ?? null,
-      lastSeenAt: session?.lastSeenAt ?? null,
-      lastSeenAgeSeconds: ageSeconds(session?.lastSeenAt ?? null),
-      liveStreaming,
-      lastLat: liveStreaming ? asNumber(session?.lastLat) : null,
-      lastLng: liveStreaming ? asNumber(session?.lastLng) : null,
-      durationMinutes: session ? durationMinutes(session.startedAt, session.endedAt) : 0,
+      lastSeenAt: seen,
+      lastSeenAgeSeconds: ageSeconds(seen),
+      liveStreaming: hasFix && fresh,
+      lastLat: hasFix ? lat : null,
+      lastLng: hasFix ? lng : null,
+      lastAccuracy: hasFix ? asNumber(session?.lastAccuracy) : null,
+      durationMinutes: active && session ? durationMinutes(session.startedAt, null) : 0,
     };
   });
 }

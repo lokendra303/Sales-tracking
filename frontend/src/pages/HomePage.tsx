@@ -5,6 +5,10 @@ import { useAuth } from "../lib/auth";
 import { isAdmin, isManager, isPlatformAdmin } from "../lib/roles";
 import type { HomeData } from "../lib/types";
 
+function money(value: number | undefined) {
+  return `₹${(value ?? 0).toLocaleString("en-IN")}`;
+}
+
 export function HomePage() {
   const { user, accessToken } = useAuth();
   const admin = isAdmin(user?.roles);
@@ -27,78 +31,99 @@ export function HomePage() {
     }
   }, [accessToken, platform]);
 
-  return (
-    <div className="page">
-      <p className="kicker">Good day</p>
-      <h1>{user?.name.split(" ")[0]}</h1>
-      <p className="muted">
-        {admin
-          ? "System admin desk — review manager details, approve companies, and suspend anytime."
-          : "Desk for the sales team. Plan the beat and review proof here. Field work stays on the phone."}
-      </p>
+  const monthPct = home?.targetPercent ?? 0;
+  const first = user?.name.split(" ")[0] ?? "";
 
-      <div className="grid">
+  return (
+    <div className="page dash">
+      <header className="dash-head">
+        <div>
+          <p className="kicker">Good day</p>
+          <h1>{first}</h1>
+        </div>
+        <p className="muted">
+          {admin
+            ? "Review manager details, approve companies, and suspend a company when you need to."
+            : "Plan the beat and review proof here. Field work stays on the phone."}
+        </p>
+      </header>
+
+      <section className="dash-kpis">
         {manager ? (
-          <article className="card kpi">
-            <p className="kicker">Team</p>
-            <p className="stat">{people}</p>
-            <Link to="/team">Open roster</Link>
-          </article>
+          <Link to="/team" className="card kpi">
+            <span className="kicker">Team</span>
+            <span className="stat">{people}</span>
+            <span className="muted">People on the roster</span>
+          </Link>
         ) : null}
         {manager ? (
-          <article className="card kpi">
-            <p className="kicker">Lead approval</p>
-            <p className="stat">{home?.pendingApprovals ?? 0}</p>
-            <p className="muted">New leads from the field, waiting for you</p>
-            <Link to="/leads?approval=pending">Review leads</Link>
-          </article>
+          <Link to="/leads?approval=pending" className="card kpi">
+            <span className="kicker">Waiting</span>
+            <span className="stat">{home?.pendingApprovals ?? 0}</span>
+            <span className="muted">Leads to approve</span>
+          </Link>
         ) : null}
         {manager ? (
-          <>
-            <article className="card kpi">
-              <p className="kicker">Today</p>
-              <h2>Work so far</h2>
-              <p>
-                {home?.todayLeads ?? 0} new leads · {home?.todayVisits ?? 0} visits · ₹
-                {(home?.todaySalesAmount ?? 0).toLocaleString("en-IN")}
-              </p>
-              <p className="muted">
-                Month ₹{(home?.monthSalesAmount ?? 0).toLocaleString("en-IN")} / ₹
-                {home?.monthTarget ? home.monthTarget.toLocaleString("en-IN") : "—"} · {home?.targetPercent ?? 0}%
-              </p>
-              <Link to="/beat">Plan beat</Link>
-              {" · "}
-              <Link to="/leads">Open leads</Link>
-              {" · "}
-              <Link to="/reports">Reports</Link>
-            </article>
-            <article className="card kpi">
-              <p className="kicker">Proof</p>
-              <h2>Visits & map</h2>
-              <p className="muted">Review place photos, then confirm. Live map only if admin turned GPS On.</p>
-              <Link to="/visits">Visit proof</Link>
-              {" · "}
-              <Link to="/map">Live map</Link>
-            </article>
-          </>
+          <Link to="/leads" className="card kpi">
+            <span className="kicker">Today</span>
+            <span className="stat">{home?.todayLeads ?? 0}</span>
+            <span className="muted">New leads</span>
+          </Link>
+        ) : null}
+        {manager ? (
+          <Link to="/visits" className="card kpi">
+            <span className="kicker">Visits</span>
+            <span className="stat">{home?.todayVisits ?? 0}</span>
+            <span className="muted">Checked in today</span>
+          </Link>
+        ) : null}
+        {manager ? (
+          <Link to="/sales" className="card kpi">
+            <span className="kicker">Sales</span>
+            <span className="stat">{money(home?.todaySalesAmount)}</span>
+            <span className="muted">Booked today</span>
+          </Link>
+        ) : null}
+        {manager ? (
+          <Link to="/reports" className="card kpi">
+            <span className="kicker">Month</span>
+            <span className="stat">{monthPct}%</span>
+            <span className="barBg">
+              <span className="barFill" style={{ width: `${Math.min(100, monthPct)}%` }} />
+            </span>
+            <span className="muted">
+              {money(home?.monthSalesAmount)} of {home?.monthTarget ? money(home.monthTarget) : "no target"}
+            </span>
+          </Link>
         ) : null}
         {platform ? (
-          <article className="card kpi">
-            <p className="kicker">Approvals</p>
-            <p className="stat">{pending}</p>
-            <p className="muted">Companies waiting</p>
-            <Link to="/registrations">Managers & companies</Link>
-          </article>
+          <Link to="/registrations" className="card kpi">
+            <span className="kicker">Approvals</span>
+            <span className="stat">{pending}</span>
+            <span className="muted">Companies waiting</span>
+          </Link>
         ) : null}
         {admin ? (
-          <article className="card kpi">
-            <p className="kicker">Privacy</p>
-            <h2>Live location</h2>
-            <p>{user?.liveLocationEnabled ? "On — GPS streams after Start Field Work" : "Off — visit photos still prove the stop"}</p>
-            <Link to="/settings">Open settings</Link>
-          </article>
+          <Link to="/settings" className="card kpi">
+            <span className="kicker">Live location</span>
+            <span className="stat">{user?.liveLocationEnabled ? "On" : "Off"}</span>
+            <span className="muted">
+              {user?.liveLocationEnabled ? "GPS after field work starts" : "Visit photos still prove the stop"}
+            </span>
+          </Link>
         ) : null}
-      </div>
+      </section>
+
+      {manager ? (
+        <nav className="dash-links">
+          <Link to="/beat">Beat desk</Link>
+          <Link to="/visit-plan">Visit plan</Link>
+          <Link to="/visits">Visit proof</Link>
+          <Link to="/map">Live map</Link>
+          <Link to="/new-leads">New leads</Link>
+          <Link to="/reports">Reports</Link>
+        </nav>
+      ) : null}
 
       {manager && (home?.overdueItems?.length || home?.overdueFollowUps) ? (
         <article className="card alert">
@@ -109,7 +134,9 @@ export function HomePage() {
               <div key={item.id} className="person">
                 <div>
                   <strong>{item.name}</strong>
-                  <div className="muted">{item.type} · due {new Date(item.dueAt).toLocaleString()}</div>
+                  <div className="muted">
+                    {item.type} · due {new Date(item.dueAt).toLocaleString()}
+                  </div>
                 </div>
                 <Link to="/leads">Open leads</Link>
               </div>

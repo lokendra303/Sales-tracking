@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { Alert, AppState, Platform } from "react-native";
 import { router } from "expo-router";
 import { api, ApiError, isOfflineError, type DaySummary, type FieldSession } from "./api";
-import { loadLocation } from "./device-location";
+import { bestFix, loadLocation } from "./device-location";
 import { persistGet, persistSet } from "./persist";
 import { appendGpsPoints, clearGpsQueue, readGpsQueue, trimGpsQueue, type GpsPoint } from "./gps-queue";
 import { useAuth } from "./auth";
@@ -178,9 +178,27 @@ export function FieldProvider({ children }: { children: ReactNode }) {
         setNotice("Location is off. Field work is running as a clock only.");
         return;
       }
-      const interval = Math.max(15, current.intervalSeconds) * 1000;
+      try {
+        const fix = await bestFix(Location, 10000);
+        if (!watchingRef.current) return;
+        const point: GpsPoint = {
+          lat: fix.lat,
+          lng: fix.lng,
+          accuracy: fix.accuracy,
+          capturedAt: new Date().toISOString(),
+        };
+        await appendGpsPoints([point]);
+        const queued = await readGpsQueue();
+        setQueuedPoints(queued.length);
+        setWeakGps((fix.accuracy ?? 0) > 40);
+        flush();
+      } catch {
+        if (!watchingRef.current) return;
+        setNotice("GPS has not arrived yet. The pin shows once this phone gets a fix.");
+      }
+      if (!watchingRef.current) return;
       watchRef.current = await Location.watchPositionAsync(
-        { accuracy: Location.Accuracy.Balanced, timeInterval: interval, distanceInterval: 40 },
+        { accuracy: Location.Accuracy.Highest, timeInterval: 5000, distanceInterval: 0 },
         (position) => {
           void (async () => {
             try {
@@ -193,7 +211,7 @@ export function FieldProvider({ children }: { children: ReactNode }) {
                 mocked: "mocked" in position.coords ? Boolean((position.coords as { mocked?: boolean }).mocked) : undefined,
                 capturedAt: new Date().toISOString(),
               };
-              setWeakGps((position.coords.accuracy ?? 0) > 80);
+              setWeakGps((position.coords.accuracy ?? 0) > 40);
               await appendGpsPoints([point]);
               const queued = await readGpsQueue();
               setQueuedPoints(queued.length);

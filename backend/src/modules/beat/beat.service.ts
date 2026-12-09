@@ -627,6 +627,7 @@ export async function updateBeat(input: {
   id: number;
   name?: string;
   assigneeId?: number | null;
+  hqId?: number | null;
   territory?: string | null;
   notes?: string | null;
 }) {
@@ -634,6 +635,7 @@ export async function updateBeat(input: {
   const existing = await prisma.beat.findFirst({ where: { id: input.id, tenantId: input.tenantId } });
   if (!existing) throw notFound("Beat not found.");
   if (input.assigneeId) await requireSalesUser(input.tenantId, input.assigneeId);
+  const hq = input.hqId ? await resolveHq(input.tenantId, input.hqId) : null;
 
   const assigneeChanging = input.assigneeId !== undefined && input.assigneeId !== existing.assigneeId;
   const beat = await prisma.beat.update({
@@ -641,7 +643,9 @@ export async function updateBeat(input: {
     data: {
       ...(input.name != null ? { name: input.name.trim() } : {}),
       ...(input.assigneeId !== undefined ? { assigneeId: input.assigneeId } : {}),
-      ...(input.territory !== undefined ? { territory: input.territory?.trim() || null } : {}),
+      ...(input.hqId === null ? { hqId: null, territory: null } : {}),
+      ...(hq ? { hqId: hq.id, territory: hq.name } : {}),
+      ...(input.territory !== undefined && input.hqId === undefined ? { territory: input.territory?.trim() || null } : {}),
       ...(input.notes !== undefined ? { notes: input.notes?.trim() || null } : {}),
       // Clearing the salesperson also clears the date plan so Visit plan does not keep empty days.
       ...(input.assigneeId === null ? { planDates: null } : {}),

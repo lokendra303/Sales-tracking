@@ -31,7 +31,9 @@ export function tomorrowMorning(now = new Date()) {
 }
 
 export function asNumber(value: unknown) {
-  return value == null ? null : Number(value);
+  if (value == null || value === "") return null;
+  const number = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(number) ? number : null;
 }
 
 export function publicVisit(row: {

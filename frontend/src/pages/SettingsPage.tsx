@@ -42,23 +42,26 @@ export function SettingsPage() {
     <div className="page">
       <h1>Settings</h1>
       <p className="muted">{user?.tenant.name}</p>
-      <article className="card">
-        <div className="person">
-          <div>
-            <strong>Live location</strong>
-            <p className="muted">Off by default. When on, GPS streams only after a salesperson starts field work. You do not manage the field team.</p>
+      <div className="settings-grid">
+        <article className="card">
+          <div className="person">
+            <div>
+              <strong>Live location</strong>
+              <p className="muted">Off by default. When on, GPS streams only after a salesperson starts field work.</p>
+            </div>
+            <button className={settings.liveLocationEnabled ? "btn red" : "btn green"} disabled={saving} onClick={() => toggle(!settings.liveLocationEnabled)}>
+              {settings.liveLocationEnabled ? "Turn off" : "Turn on"}
+            </button>
           </div>
-          <button className={settings.liveLocationEnabled ? "btn red" : "btn green"} disabled={saving} onClick={() => toggle(!settings.liveLocationEnabled)}>
-            {settings.liveLocationEnabled ? "Turn off" : "Turn on"}
-          </button>
-        </div>
-      </article>
-      <article className="card">
-        <p>A visit can start from anywhere. Finishing it needs the phone within 300 m of the shop pin.</p>
-        <p>Tracking interval: {Math.round(settings.trackingIntervalSeconds / 60)} min</p>
-        <p>Currency: {settings.currency}</p>
-        <p>Timezone: {settings.timezone}</p>
-      </article>
+        </article>
+        <article className="card">
+          <strong>Visit rules</strong>
+          <p>A visit can start from anywhere. Finishing it needs the phone within 300 m of the shop pin.</p>
+          <p className="muted">Tracking interval: {Math.round(settings.trackingIntervalSeconds / 60)} min</p>
+          <p className="muted">Currency: {settings.currency}</p>
+          <p className="muted">Timezone: {settings.timezone}</p>
+        </article>
+      </div>
     </div>
   );
 }

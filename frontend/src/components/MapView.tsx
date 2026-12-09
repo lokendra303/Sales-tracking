@@ -2,7 +2,24 @@ import { useEffect, useRef } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 
-export type MapPin = { lat: number; lng: number; label: string; extra?: string };
+export type MapPin = {
+  lat: number;
+  lng: number;
+  label: string;
+  extra?: string;
+  accuracy?: number | null;
+  named?: boolean;
+};
+
+function escapeHtml(value: string) {
+  return value.replace(/[&<>"']/g, (ch) => {
+    if (ch === "&") return "&amp;";
+    if (ch === "<") return "&lt;";
+    if (ch === ">") return "&gt;";
+    if (ch === '"') return "&quot;";
+    return "&#39;";
+  });
+}
 
 export function MapView({
   pins,
@@ -15,10 +32,12 @@ export function MapView({
 }) {
   const el = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
-  const marks = useRef<L.CircleMarker[]>([]);
+  const marks = useRef<L.Layer[]>([]);
   const pickRef = useRef(onPick);
   pickRef.current = onPick;
-  const key = pins.map((pin) => `${pin.lat},${pin.lng},${pin.label}`).join("|");
+  const key = pins
+    .map((pin) => `${pin.lat},${pin.lng},${pin.label},${pin.accuracy ?? ""},${pin.named ? 1 : 0}`)
+    .join("|");
 
   useEffect(() => {
     if (!el.current) return;
@@ -34,16 +53,41 @@ export function MapView({
     const map = mapRef.current;
     marks.current.forEach((marker) => marker.remove());
     marks.current = [];
-    const valid = pins.filter((pin) => Number.isFinite(pin.lat) && Number.isFinite(pin.lng));
+    const valid = pins.flatMap((pin) => {
+      const lat = Number(pin.lat);
+      const lng = Number(pin.lng);
+      return Number.isFinite(lat) && Number.isFinite(lng) ? [{ ...pin, lat, lng }] : [];
+    });
     for (const pin of valid) {
-      const marker = L.circleMarker([pin.lat, pin.lng], {
-        radius: 10,
-        color: "#2563eb",
-        fillColor: "#2563eb",
-        fillOpacity: 0.9,
-      })
-        .bindPopup(`<strong>${pin.label}</strong>${pin.extra ? `<br/>${pin.extra}` : ""}`)
-        .addTo(map);
+      const accuracy = pin.accuracy != null && pin.accuracy > 0 && pin.accuracy < 500 ? pin.accuracy : null;
+      if (accuracy) {
+        marks.current.push(
+          L.circle([pin.lat, pin.lng], {
+            radius: accuracy,
+            color: "#2563eb",
+            weight: 1,
+            fillColor: "#2563eb",
+            fillOpacity: 0.12,
+          }).addTo(map),
+        );
+      }
+      const popup = `<strong>${escapeHtml(pin.label)}</strong><br/>${pin.lat.toFixed(6)}, ${pin.lng.toFixed(6)}${pin.extra ? `<br/>${escapeHtml(pin.extra)}` : ""}`;
+      const marker = pin.named
+        ? L.marker([pin.lat, pin.lng], {
+            icon: L.divIcon({
+              className: "live-pin",
+              html: `<span class="live-dot"></span><span class="live-name">${escapeHtml(pin.label)}</span>`,
+              iconSize: [28, 28],
+              iconAnchor: [8, 8],
+            }),
+          })
+        : L.circleMarker([pin.lat, pin.lng], {
+            radius: 10,
+            color: "#2563eb",
+            fillColor: "#2563eb",
+            fillOpacity: 0.9,
+          });
+      marker.bindPopup(popup).addTo(map);
       marks.current.push(marker);
     }
     const show = () => {
