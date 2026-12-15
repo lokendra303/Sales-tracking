@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ExecFilter, type ExecValue } from "../components/ExecFilter";
 import { api } from "../lib/api";
@@ -34,6 +34,18 @@ type PlanBeat = {
   leads: PlanShop[];
 };
 
+type WeekBeat = {
+  id: number;
+  name: string;
+  shops: number;
+  territory: string | null;
+};
+
+type WeekDay = {
+  date: string;
+  beats: WeekBeat[];
+};
+
 type PlanPerson = {
   userId: number;
   name: string;
@@ -41,6 +53,7 @@ type PlanPerson = {
   beatName: string | null;
   territory: string | null;
   todayBeatIds?: number[];
+  week?: WeekDay[];
   beats: PlanBeat[];
   leads: PlanLead[];
   total: number;
@@ -64,6 +77,10 @@ type UnassignDraft = {
   loading: boolean;
 };
 
+type PlanView = "week" | "detail";
+
+const VIEW_KEY = "visit-plan-view";
+
 function execFromQuery(raw: string | null): ExecValue {
   if (!raw) return "all";
   const id = Number(raw);
@@ -84,11 +101,46 @@ function beatShopSummary(beats: PlanBeat[]) {
   return { shops, beatCount };
 }
 
+function readSavedView(): PlanView {
+  try {
+    const raw = sessionStorage.getItem(VIEW_KEY);
+    return raw === "detail" ? "detail" : "week";
+  } catch {
+    return "week";
+  }
+}
+
+function dayHeader(iso: string, todayIso: string) {
+  const label = new Date(`${iso}T00:00:00`).toLocaleDateString("en-IN", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+  });
+  if (iso === todayIso) return `Today · ${label}`;
+  return label;
+}
+
+function fallbackWeek(person: PlanPerson, days: string[], todayIso: string): WeekDay[] {
+  if (person.week?.length) return person.week;
+  const todayIds = new Set(person.todayBeatIds ?? person.beats.filter((beat) => beat.forToday).map((beat) => beat.id));
+  return days.map((day) => ({
+    date: day,
+    beats:
+      day === todayIso
+        ? person.beats
+            .filter((beat) => todayIds.has(beat.id) || beat.forToday)
+            .map((beat) => ({ id: beat.id, name: beat.name, shops: beat.shops, territory: beat.territory }))
+        : [],
+  }));
+}
+
 export function VisitPlanPage() {
   const { accessToken } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const [people, setPeople] = useState<PlanPerson[]>([]);
   const [date, setDate] = useState("");
+  const [days, setDays] = useState<string[]>([]);
+  const [view, setView] = useState<PlanView>(readSavedView);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busyId, setBusyId] = useState<number | null>(null);
@@ -100,10 +152,22 @@ export function VisitPlanPage() {
   const load = useCallback(() => {
     if (!accessToken) return;
     setError("");
-    api<{ date: string; people: PlanPerson[] }>("/visit-plan", { token: accessToken })
+    api<{ date: string; days?: string[]; people: PlanPerson[] }>("/visit-plan", { token: accessToken })
       .then((data) => {
         setPeople(data.people);
         setDate(data.date);
+        setDays(
+          data.days?.length
+            ? data.days
+            : Array.from({ length: 7 }, (_, index) => {
+                const cursor = new Date(`${data.date}T00:00:00`);
+                cursor.setDate(cursor.getDate() + index);
+                const year = cursor.getFullYear();
+                const month = String(cursor.getMonth() + 1).padStart(2, "0");
+                const day = String(cursor.getDate()).padStart(2, "0");
+                return `${year}-${month}-${day}`;
+              }),
+        );
       })
       .catch((err) => setError(err instanceof Error ? err.message : "Could not load the visit plan."));
   }, [accessToken]);
@@ -112,12 +176,26 @@ export function VisitPlanPage() {
     load();
   }, [load]);
 
+  function setPlanView(next: PlanView) {
+    setView(next);
+    try {
+      sessionStorage.setItem(VIEW_KEY, next);
+    } catch {
+      /* ignore */
+    }
+  }
+
   function setExec(next: ExecValue) {
     const params = new URLSearchParams(searchParams);
     if (typeof next === "number") params.set("userId", String(next));
     else params.delete("userId");
     setSearchParams(params, { replace: true });
     setViewBeatId(null);
+  }
+
+  function openPersonDetail(userId: number) {
+    setExec(userId);
+    setPlanView("detail");
   }
 
   async function openUnassign(person: PlanPerson) {
@@ -262,14 +340,32 @@ export function VisitPlanPage() {
   const dayLabel = date
     ? new Date(`${date}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short" })
     : "Today";
+  const weekPeople = useMemo(() => {
+    const list = typeof exec === "number" ? people.filter((person) => person.userId === exec) : people;
+    return list.map((person) => ({ person, week: fallbackWeek(person, days, date) }));
+  }, [people, days, date, exec]);
 
   return (
     <div className="page wide">
       <p className="kicker">Today · {dayLabel}</p>
       <h1>Visit plan</h1>
       <p className="muted">
-        Everyone on the team, the beat they are on today, and how many leads are done or still left. Open one person to see their leads alone.
+        See each salesperson’s beat for today and the next six days, or open the people view for today’s lead progress.
       </p>
+      <div className="page-tabs" role="tablist" aria-label="Visit plan view">
+        <button type="button" role="tab" aria-selected={view === "week"} className={view === "week" ? "on" : ""} onClick={() => setPlanView("week")}>
+          Week table
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={view === "detail"}
+          className={view === "detail" ? "on" : ""}
+          onClick={() => setPlanView("detail")}
+        >
+          People detail
+        </button>
+      </div>
       <ExecFilter
         people={people.map((person) => ({ id: person.userId, name: person.name }))}
         value={exec}
@@ -378,7 +474,82 @@ export function VisitPlanPage() {
         </div>
       ) : null}
 
-      {selected ? (
+      {view === "week" ? (
+        <section>
+          <div className="summary-row">
+            <div>
+              <span className="kicker">People</span>
+              <strong>{weekPeople.length}</strong>
+            </div>
+            <div>
+              <span className="kicker">Leads today</span>
+              <strong>{typeof exec === "number" ? selected?.total ?? 0 : totals.leads}</strong>
+            </div>
+            <div>
+              <span className="kicker">Done</span>
+              <strong>{typeof exec === "number" ? selected?.done ?? 0 : totals.done}</strong>
+            </div>
+            <div>
+              <span className="kicker">Left</span>
+              <strong>{typeof exec === "number" ? selected?.left ?? 0 : totals.left}</strong>
+            </div>
+          </div>
+          <div className="table-scroll plan-week-scroll">
+            <table className="table plan-week-table">
+              <thead>
+                <tr>
+                  <th scope="col">Sales</th>
+                  {days.map((day) => (
+                    <th key={day} scope="col" className={day === date ? "plan-week-today" : undefined}>
+                      {dayHeader(day, date)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {weekPeople.map(({ person, week }) => (
+                  <tr key={person.userId}>
+                    <th scope="row">
+                      <button type="button" className="plan-week-name" onClick={() => openPersonDetail(person.userId)}>
+                        {person.name}
+                      </button>
+                      {person.total ? (
+                        <div className="muted plan-week-progress">
+                          {person.done}/{person.total} done today
+                        </div>
+                      ) : null}
+                    </th>
+                    {week.map((slot) => (
+                      <td key={slot.date} className={slot.date === date ? "plan-week-today" : undefined}>
+                        {slot.beats.length ? (
+                          <div className="plan-week-beats">
+                            {slot.beats.map((beat) => (
+                              <div key={beat.id} className="plan-week-beat">
+                                <strong>{beat.name}</strong>
+                                <span className="muted">
+                                  {beat.shops} shop{beat.shops === 1 ? "" : "s"}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="muted">—</span>
+                        )}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {!weekPeople.length && !error ? <p className="muted">No salespeople yet. Add them on Team.</p> : null}
+          {weekPeople.length ? (
+            <p className="muted" style={{ marginTop: 12 }}>
+              Tap a salesperson name to open their people detail view for today.
+            </p>
+          ) : null}
+        </section>
+      ) : selected ? (
         <section>
           <article className="card plan-summary">
             <div>
@@ -519,14 +690,14 @@ export function VisitPlanPage() {
           <div className="plan-grid">
             {people.map((person) => {
               const { shops, beatCount } = beatShopSummary(person.beats);
-              const namedBeats = person.beats.filter((beat) => beat.shops > 0);
+              const named = person.beats.filter((beat) => beat.shops > 0);
               return (
                 <article key={person.userId} className="card plan-card">
                   <button type="button" className="plan-card-main" onClick={() => setExec(person.userId)}>
                     <strong>{person.name}</strong>
                     <div className="muted">{person.beatName ? person.beatName : "No beat today"}</div>
-                    {namedBeats.length > 1 ? (
-                      <div className="muted">{namedBeats.map((beat) => beat.name).join(" · ")}</div>
+                    {named.length > 1 ? (
+                      <div className="muted">{named.map((beat) => beat.name).join(" · ")}</div>
                     ) : null}
                     {person.total ? (
                       <div className="plan-counts">

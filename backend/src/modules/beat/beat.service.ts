@@ -1368,8 +1368,19 @@ export async function teamCoverageToday(tenantId: number) {
   return { date, people: rows };
 }
 
+function planHorizonDays(startIso: string, count: number) {
+  const days: string[] = [];
+  const cursor = parseDay(startIso).start;
+  for (let i = 0; i < count; i += 1) {
+    days.push(isoDay(cursor));
+    cursor.setDate(cursor.getDate() + 1);
+  }
+  return days;
+}
+
 export async function visitPlan(tenantId: number) {
   const date = isoDay();
+  const days = planHorizonDays(date, 7);
   const people = await prisma.user.findMany({
     where: {
       tenantId,
@@ -1380,7 +1391,7 @@ export async function visitPlan(tenantId: number) {
     select: { id: true, name: true },
     orderBy: { name: "asc" },
   });
-  if (!people.length) return { date, people: [] };
+  if (!people.length) return { date, days, people: [] };
 
   const ids = people.map((person) => person.id);
   const { start, end } = parseDay(date);
@@ -1438,13 +1449,48 @@ export async function visitPlan(tenantId: number) {
       };
     });
     const done = leads.filter((lead) => lead.state === "done").length;
-    const fromDates = ownedBeats
-      .filter((beat) => beat.assigneeId === person.id && parsePlanDates(beat.planDates).includes(date))
-      .map((beat) => beat.id);
+    const mineBeats = ownedBeats.filter((beat) => beat.assigneeId === person.id);
+    const fromDates = mineBeats.filter((beat) => parsePlanDates(beat.planDates).includes(date)).map((beat) => beat.id);
     const fromStops = ensured.stops
       .map((stop) => stop.beatId)
       .filter((id): id is number => typeof id === "number" && id > 0);
     const todayBeatIds = [...new Set([...fromDates, ...fromStops])];
+    const beatCards = mineBeats.map((beat) => {
+      const shops = uniqueBeatMembers(beat.members);
+      return {
+        id: beat.id,
+        name: beat.name,
+        territory: beat.territory,
+        shops: shops.length,
+        forToday: todayBeatIds.includes(beat.id),
+        planDates: parsePlanDates(beat.planDates),
+        leads: shops.map((member, index) => {
+          const place = member.lead ?? member.customer;
+          return {
+            sequence: member.sequence ?? index + 1,
+            leadId: member.leadId,
+            customerId: member.customerId,
+            name: place?.name ?? "Stop",
+            phone: place?.phone ?? null,
+            city: place?.city ?? null,
+          };
+        }),
+      };
+    });
+    const week = days.map((day) => {
+      const planned = beatCards.filter((beat) =>
+        day === date ? todayBeatIds.includes(beat.id) || beat.planDates.includes(day) : beat.planDates.includes(day),
+      );
+      const seen = new Set<number>();
+      const beats = planned
+        .filter((beat) => {
+          if (seen.has(beat.id)) return false;
+          seen.add(beat.id);
+          return true;
+        })
+        .map((beat) => ({ id: beat.id, name: beat.name, shops: beat.shops, territory: beat.territory }));
+      return { date: day, beats };
+    });
     rows.push({
       userId: person.id,
       name: person.name,
@@ -1452,34 +1498,13 @@ export async function visitPlan(tenantId: number) {
       beatName: ensured.beat?.name ?? null,
       territory: ensured.beat?.territory ?? null,
       todayBeatIds,
-      beats: ownedBeats
-        .filter((beat) => beat.assigneeId === person.id)
-        .map((beat) => {
-          const shops = uniqueBeatMembers(beat.members);
-          return {
-            id: beat.id,
-            name: beat.name,
-            territory: beat.territory,
-            shops: shops.length,
-            forToday: todayBeatIds.includes(beat.id),
-            leads: shops.map((member, index) => {
-              const place = member.lead ?? member.customer;
-              return {
-                sequence: member.sequence ?? index + 1,
-                leadId: member.leadId,
-                customerId: member.customerId,
-                name: place?.name ?? "Stop",
-                phone: place?.phone ?? null,
-                city: place?.city ?? null,
-              };
-            }),
-          };
-        }),
+      week,
+      beats: beatCards.map(({ planDates: _planDates, ...beat }) => beat),
       leads,
       total: leads.length,
       done,
       left: leads.length - done,
     });
   }
-  return { date, people: rows };
+  return { date, days, people: rows };
 }
