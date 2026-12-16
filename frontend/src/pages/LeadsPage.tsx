@@ -847,12 +847,20 @@ export function LeadsPage({ fieldNew = false }: { fieldNew?: boolean }) {
                     <strong>
                       <Link to={`/leads/${lead.id}`}>{lead.name}</Link>
                     </strong>
+                    {fieldNew ? (
+                      <div>
+                        Added by <strong>{lead.createdByName || "unknown"}</strong>
+                      </div>
+                    ) : null}
                     <div className="muted">{beatLine}</div>
                     <div className="muted">
                       {lead.phone ? `${lead.phone} · ` : ""}
                       {placeLine}
-                      {place && lead.mapsLink ? " · Map link" : ""} · {lead.assigneeName || "Unassigned"}
-                      {lead.createdByName ? ` · Added by ${lead.createdByName}` : ""}
+                      {place && lead.mapsLink ? " · Map link" : ""}
+                      {fieldNew
+                        ? ` · Assigned to ${lead.assigneeName || "nobody"}`
+                        : ` · ${lead.assigneeName || "Unassigned"}`}
+                      {!fieldNew && lead.createdByName ? ` · Added by ${lead.createdByName}` : ""}
                       {hasPin ? " · Map pin" : ""}
                       {fieldNew && lead.contactPerson ? ` · Contact ${lead.contactPerson}` : ""}
                       {fieldNew && lead.businessType ? ` · ${lead.businessType}` : ""}
