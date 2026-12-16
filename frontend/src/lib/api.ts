@@ -35,6 +35,9 @@ export type ApiUser = {
   liveLocationEnabled: boolean;
   currency: string;
   timezone: string;
+  visitStartRadiusMeters?: number | null;
+  visitFinishRadiusMeters?: number | null;
+  navLabels?: Record<string, string> | null;
   platformAdmin?: boolean;
 };
 

@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { PasswordField } from "../components/PasswordField";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { useNavLabel } from "../lib/nav-labels";
 import { roleLabel } from "../lib/roles";
 import { mobileDigits } from "../lib/phone";
 
@@ -55,6 +56,7 @@ function dayValue(iso: string | null) {
 
 export function TeamPage() {
   const { accessToken, user } = useAuth();
+  const title = useNavLabel("team");
   const [people, setPeople] = useState<Person[]>([]);
   const [form, setForm] = useState<FormState>(emptyForm);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -184,7 +186,7 @@ export function TeamPage() {
   return (
     <div className="page">
       <p className="kicker">Sales team</p>
-      <h1>Team</h1>
+      <h1>{title}</h1>
       <p className="muted">
         {salesPeople.length} {salesPeople.length === 1 ? "person" : "people"}. Add salespeople for the phone app. They sign
         in with their mobile number and password.

@@ -6,6 +6,7 @@ import { queueMail } from "../../lib/mail.js";
 import { refreshExpiry, signAccessToken } from "../../lib/tokens.js";
 import { badRequest, forbidden, unauthorized } from "../../lib/errors.js";
 import { parseMobile } from "../../lib/phone.js";
+import { readNavLabels } from "../settings/company-config.js";
 import type { RoleCode } from "@prisma/client";
 
 const OTP_TTL_MS = 10 * 60 * 1000;
@@ -50,7 +51,20 @@ async function publicUser(user: {
   status: string;
   platformAdmin?: boolean;
   roles: { role: { code: RoleCode; name: string } }[];
-  tenant: { id: number; name: string; slug: string; status?: string; settings: { liveLocationEnabled: boolean; currency: string; timezone: string } | null };
+  tenant: {
+    id: number;
+    name: string;
+    slug: string;
+    status?: string;
+    settings: {
+      liveLocationEnabled: boolean;
+      currency: string;
+      timezone: string;
+      visitStartRadiusMeters?: number | null;
+      visitFinishRadiusMeters?: number | null;
+      navLabels?: unknown;
+    } | null;
+  };
 }) {
   const roles = user.roles.map((item) => item.role.code);
   const isOwner = roles.includes("MANAGER") ? await resolveIsOwner(user.tenantId, user.id) : false;
@@ -75,6 +89,9 @@ async function publicUser(user: {
     liveLocationEnabled: user.tenant.settings?.liveLocationEnabled ?? false,
     currency: user.tenant.settings?.currency ?? "INR",
     timezone: user.tenant.settings?.timezone ?? "Asia/Kolkata",
+    visitStartRadiusMeters: user.tenant.settings?.visitStartRadiusMeters ?? null,
+    visitFinishRadiusMeters: user.tenant.settings?.visitFinishRadiusMeters ?? 300,
+    navLabels: readNavLabels(user.tenant.settings?.navLabels),
     platformAdmin: Boolean(user.platformAdmin),
   };
 }

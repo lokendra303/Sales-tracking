@@ -6,6 +6,7 @@ import { badRequest, conflict, forbidden, notFound } from "../../lib/errors.js";
 import { assignedToUser, isManager } from "../crm/crm.helpers.js";
 import { parseDay } from "../beat/beat.helpers.js";
 import { recordLivePoint } from "../field/field.service.js";
+import { visitRadii } from "../settings/company-config.js";
 import { asNumber, dayBounds, haversineMeters, publicVisit, tomorrowMorning } from "./visits.helpers.js";
 
 const MAX_DEMO_PHOTOS = 6;
@@ -63,12 +64,21 @@ async function loadPlace(input: { tenantId: number; userId: number; leadId?: num
 
 export const FINISH_RADIUS_METERS = 300;
 
-function measureDistance(phone: { lat: number; lng: number }, place: { lat: number | null; lng: number | null }) {
+function measureDistance(
+  phone: { lat: number; lng: number },
+  place: { lat: number | null; lng: number | null },
+  radiusMeters: number,
+) {
   if (place.lat == null || place.lng == null) {
     return { distanceMeters: null as number | null, verified: false };
   }
   const distanceMeters = haversineMeters(phone, { lat: place.lat, lng: place.lng });
-  return { distanceMeters, verified: distanceMeters <= FINISH_RADIUS_METERS };
+  return { distanceMeters, verified: distanceMeters <= radiusMeters };
+}
+
+function withinSlack(distanceMeters: number | null, accuracy: number | undefined, radiusMeters: number) {
+  if (distanceMeters == null) return false;
+  return distanceMeters - Math.min(accuracy ?? 0, 100) <= radiusMeters;
 }
 
 async function finishedToday(tenantId: number, userId: number, place: { leadId: number | null; customerId: number | null }) {
@@ -99,9 +109,15 @@ export async function previewCheckin(input: {
   beatStopId?: number;
   lat: number;
   lng: number;
+  accuracy?: number;
 }) {
   const place = await loadPlace(input);
-  const measured = measureDistance({ lat: input.lat, lng: input.lng }, { lat: place.placeLat, lng: place.placeLng });
+  const radii = await visitRadii(input.tenantId);
+  const measured = measureDistance(
+    { lat: input.lat, lng: input.lng },
+    { lat: place.placeLat, lng: place.placeLng },
+    radii.finishRadiusMeters,
+  );
   const done = await finishedToday(input.tenantId, input.userId, place);
   return {
     doneTodayVisitId: done?.id ?? null,
@@ -115,10 +131,13 @@ export async function previewCheckin(input: {
     customerId: place.customerId,
     beatStopId: place.beatStopId,
     distanceMeters: measured.distanceMeters,
-    radiusMeters: FINISH_RADIUS_METERS,
+    radiusMeters: radii.finishRadiusMeters,
     withinRadius: measured.verified,
+    startRadiusMeters: radii.startRadiusMeters,
+    withinStart:
+      radii.startRadiusMeters == null || withinSlack(measured.distanceMeters, input.accuracy, radii.startRadiusMeters),
     hasPin: place.placeLat != null && place.placeLng != null,
-    allowUnverified: true,
+    allowUnverified: radii.startRadiusMeters == null,
   };
 }
 
@@ -149,6 +168,9 @@ export async function checkIn(input: {
   }
 
   const place = await loadPlace(input);
+  const radii = await visitRadii(input.tenantId);
+  const startText = radii.startRadiusMeters ? `start within ${radii.startRadiusMeters} m` : "start from anywhere";
+  const finishText = `finish within ${radii.finishRadiusMeters} m`;
   const open = await prisma.visit.findFirst({
     where: { tenantId: input.tenantId, userId: input.userId, status: "IN_PROGRESS" },
     include: visitInclude,
@@ -160,7 +182,7 @@ export async function checkIn(input: {
     if (samePlace) return publicVisit(open);
     const where = open.lead?.name ?? open.customer?.name ?? "another shop";
     throw conflict(
-      `A visit at ${where} is still open. Open it and tap Do later, then you can start this shop. You can start from anywhere; finish within 300 m.`,
+      `A visit at ${where} is still open. Open it and tap Do later, then you can start this shop. You can ${startText}; ${finishText}.`,
       { visitId: open.id },
     );
   }
@@ -196,7 +218,20 @@ export async function checkIn(input: {
   const check = measureDistance(
     { lat: input.lat, lng: input.lng },
     { lat: place.placeLat, lng: place.placeLng },
+    radii.finishRadiusMeters,
   );
+  if (radii.startRadiusMeters) {
+    if (place.placeLat == null || place.placeLng == null) {
+      throw badRequest("This shop has no map pin. Ask your manager to set the location before you start.");
+    }
+    if (!withinSlack(check.distanceMeters, input.accuracy, radii.startRadiusMeters)) {
+      throw badRequest(
+        `You are ${check.distanceMeters} m from the shop. Start the visit within ${radii.startRadiusMeters} m.`,
+        "TOO_FAR",
+        { distanceMeters: check.distanceMeters, radiusMeters: radii.startRadiusMeters },
+      );
+    }
+  }
 
   const visit = await prisma.visit.create({
     data: {
@@ -358,8 +393,9 @@ export async function todayBeat(tenantId: number, userId: number, roles: RoleCod
   });
 
   const beatSize = rows.length;
+  const radii = await visitRadii(tenantId);
   return {
-    radiusMeters: FINISH_RADIUS_METERS,
+    radiusMeters: radii.finishRadiusMeters,
     beatId: scheduled.beat?.id ?? null,
     beatName: scheduled.beat?.name ?? null,
     territory: scheduled.beat?.territory ?? null,
@@ -533,23 +569,23 @@ export async function completeVisit(input: {
     hasPoint && placeLat != null && placeLng != null
       ? haversineMeters({ lat: input.lat!, lng: input.lng! }, { lat: placeLat, lng: placeLng })
       : null;
-  const nearShop =
-    distanceMeters != null && distanceMeters - Math.min(input.accuracy ?? 0, 100) <= FINISH_RADIUS_METERS;
+  const radii = await visitRadii(input.tenantId);
+  const nearShop = withinSlack(distanceMeters, input.accuracy, radii.finishRadiusMeters);
 
   if (input.outcome === "SUCCESS") {
     if (!visit.photoPath) {
       throw badRequest("Take a place photo before completing a successful visit.");
     }
     if (!hasPoint) {
-      throw badRequest("Turn on location to finish the visit. You need to be within 300 m of the shop.");
+      throw badRequest(`Turn on location to finish the visit. You need to be within ${radii.finishRadiusMeters} m of the shop.`);
     }
     if (placeLat == null || placeLng == null) {
       throw badRequest("This shop has no map pin. Ask your manager to correct the location, then finish the visit.");
     }
     if (!nearShop) {
-      throw badRequest(`You are ${distanceMeters} m from the shop. Finish the visit within 300 m.`, "TOO_FAR", {
+      throw badRequest(`You are ${distanceMeters} m from the shop. Finish the visit within ${radii.finishRadiusMeters} m.`, "TOO_FAR", {
         distanceMeters,
-        radiusMeters: FINISH_RADIUS_METERS,
+        radiusMeters: radii.finishRadiusMeters,
       });
     }
   }

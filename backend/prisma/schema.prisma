@@ -68,6 +68,9 @@ model TenantSettings {
   autoCloseFieldSessionHours       Int      @default(12)
   allowUnverifiedCheckin           Boolean  @default(false)
   currency                         String   @default("INR")
+  visitStartRadiusMeters           Int?
+  visitFinishRadiusMeters          Int      @default(300)
+  navLabels                        Json?
   createdAt                        DateTime @default(now())
   updatedAt                        DateTime @updatedAt
 

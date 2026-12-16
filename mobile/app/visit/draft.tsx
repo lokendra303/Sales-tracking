@@ -5,7 +5,9 @@ import { LiveCamera } from "@/components/live-camera";
 import { ReasonPrompt } from "@/components/reason-prompt";
 import { loadLocation } from "@/lib/device-location";
 import { Button, Card, Field, Screen, ScreenHeader } from "@/components/ui";
+import { useAuth } from "@/lib/auth";
 import { assertNearShop, finishReading } from "@/lib/finish-visit";
+import { visitRules } from "@/lib/geo";
 import { getLocalVisit, removeLocalVisit, saveLocalVisit, type LocalVisit } from "@/lib/local-visits";
 import { useOffline } from "@/lib/offline";
 import { keepPhoto } from "@/lib/photos";
@@ -16,6 +18,8 @@ import { colors, typo } from "@/lib/theme";
 export default function DraftVisitScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const offline = useOffline();
+  const { user } = useAuth();
+  const rules = visitRules(user);
   const [visit, setVisit] = useState<LocalVisit | null>(null);
   const [notes, setNotes] = useState("");
   const [reasonFor, setReasonFor] = useState<null | "later" | "unavailable">(null);
@@ -132,8 +136,8 @@ export default function DraftVisitScreen() {
     try {
       let point: { lat?: number; lng?: number; accuracy?: number } = {};
       if (outcome === "SUCCESS") {
-        const reading = await finishReading();
-        assertNearShop(reading, { lat: visit.placeLat, lng: visit.placeLng });
+        const reading = await finishReading(rules.finish);
+        assertNearShop(reading, { lat: visit.placeLat, lng: visit.placeLng }, rules.finish);
         point = reading;
       } else {
         try {
@@ -191,7 +195,7 @@ export default function DraftVisitScreen() {
           {visit.distanceMeters != null ? `${visit.distanceMeters} m from shop pin` : "GPS saved"}
           {visit.verified ? " · Inside check-in area" : ""}
         </Text>
-        <Text style={styles.ok}>Finish this visit within 300 m of the shop pin. Photo and GPS upload when the network is back.</Text>
+        <Text style={styles.ok}>{rules.finishLine} Photo and GPS upload when the network is back.</Text>
       </Card>
 
       <Button
@@ -237,7 +241,7 @@ export default function DraftVisitScreen() {
             busy={busy}
           />
           <Text style={styles.hint}>
-            You can start away from the shop. Finish within 300 m. Do later clears this visit so you can work on other leads.
+            {rules.startLine} {rules.finishLine} Do later clears this visit so you can work on other leads.
           </Text>
         </>
       ) : (

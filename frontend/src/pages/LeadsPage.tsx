@@ -4,6 +4,7 @@ import { ExecFilter, useExecutives, type ExecValue } from "../components/ExecFil
 import { MapView } from "../components/MapView";
 import { api, apiForm } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { useNavLabel } from "../lib/nav-labels";
 import { looksLikeMapsLink, mapsUrl, parseMapsLink } from "../lib/maps";
 import { mobileDigits } from "../lib/phone";
 
@@ -61,6 +62,8 @@ function execFromQuery(raw: string | null): ExecValue {
 
 export function LeadsPage({ fieldNew = false }: { fieldNew?: boolean }) {
   const { accessToken } = useAuth();
+  const leadsTitle = useNavLabel("leads");
+  const newTitle = useNavLabel("newLeads");
   const people = useExecutives();
   const [searchParams, setSearchParams] = useSearchParams();
   const [leads, setLeads] = useState<Lead[]>([]);
@@ -501,8 +504,8 @@ export function LeadsPage({ fieldNew = false }: { fieldNew?: boolean }) {
 
   return (
     <div className="page">
-      <p className="kicker">{fieldNew ? "From the phone app" : "Pipeline"}</p>
-      <h1>{fieldNew ? "New leads" : "Leads"}</h1>
+      {fieldNew ? <p className="kicker">From the phone app</p> : null}
+      <h1>{fieldNew ? newTitle : leadsTitle}</h1>
       <p className="muted">
         {fieldNew
           ? `${leads.length} lead${leads.length === 1 ? "" : "s"} added by salespeople on the phone — every one of them shows here, with or without a beat.`

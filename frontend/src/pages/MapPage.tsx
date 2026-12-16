@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ExecFilter, useExecutives, type ExecValue } from "../components/ExecFilter";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { useNavLabel } from "../lib/nav-labels";
 import { MapView } from "../components/MapView";
 import type { FieldActivity, FieldActivityItem, FieldTeammate } from "../lib/types";
 
@@ -37,6 +38,8 @@ function age(seconds: number | null) {
 
 export function MapPage() {
   const { user, accessToken } = useAuth();
+  const title = useNavLabel("map");
+  const company = useNavLabel("company");
   const executives = useExecutives();
   const [people, setPeople] = useState<FieldTeammate[]>([]);
   const [activity, setActivity] = useState<FieldActivity | null>(null);
@@ -126,7 +129,7 @@ export function MapPage() {
 
   return (
     <div className="page wide">
-      <h1>Live map</h1>
+      <h1>{title}</h1>
       <div className="page-tabs" role="tablist">
         <button type="button" className={tab === "live" ? "on" : ""} onClick={() => setTab("live")}>
           Live
@@ -221,7 +224,7 @@ export function MapPage() {
       <p className="muted">
         {liveOn
           ? "Who is in the field right now."
-          : "Live location is Off. Visit photos still prove the stop. Admin turns live On in Settings."}
+          : `Live location is Off. Visit photos still prove the stop. Turn live on in ${company}.`}
       </p>
       <ExecFilter people={executives} value={exec} onChange={setExec} />
       <div className="map-layout">

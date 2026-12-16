@@ -18,7 +18,7 @@ import {
   type Visit,
 } from "@/lib/api";
 import { assertNearShop, finishReading } from "@/lib/finish-visit";
-import { haversineMeters } from "@/lib/geo";
+import { haversineMeters, visitRules } from "@/lib/geo";
 import { useOffline } from "@/lib/offline";
 import { ensureGalleryAccess } from "@/lib/gallery";
 import { keepPhoto } from "@/lib/photos";
@@ -33,6 +33,7 @@ const MAX_DEMO_PHOTOS = 6;
 export default function VisitScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { accessToken, user } = useAuth();
+  const rules = visitRules(user);
   const manager = isManager(user?.roles);
   const sales = isSales(user?.roles);
   const offline = useOffline();
@@ -284,8 +285,8 @@ export default function VisitScreen() {
       }
       let point: { lat?: number; lng?: number; accuracy?: number } = {};
       if (outcome === "SUCCESS") {
-        const reading = await finishReading();
-        assertNearShop(reading, { lat: current.placeLat, lng: current.placeLng });
+        const reading = await finishReading(rules.finish);
+        assertNearShop(reading, { lat: current.placeLat, lng: current.placeLng }, rules.finish);
         point = reading;
       } else {
         try {
@@ -352,7 +353,7 @@ export default function VisitScreen() {
         <Text style={typo.muted}>{[visit.address, visit.city].filter(Boolean).join(", ")}</Text>
         <Text style={typo.muted}>Checked in {when(visit.checkedInAt)}</Text>
         {open ? (
-          <Text style={styles.ok}>Start is saved. Finish this visit within 300 m of the shop pin.</Text>
+          <Text style={styles.ok}>Start is saved. {rules.finishLine}</Text>
         ) : (
           <Text style={visit.verified ? styles.ok : styles.warn}>
             {visit.distanceMeters != null ? `${visit.distanceMeters} m from shop pin` : "No shop pin"}
@@ -519,8 +520,7 @@ export default function VisitScreen() {
             busy={busy}
           />
           <Text style={styles.hint}>
-            You can start a visit from anywhere. Complete it within 300 m of the shop pin. Do later keeps this shop on
-            today’s beat so you can start it again and finish it today.
+            {rules.startLine} {rules.finishLine} Do later keeps this shop on today’s beat so you can start it again and finish it today.
           </Text>
         </>
       ) : null}

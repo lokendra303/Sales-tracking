@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { ExecFilter, useExecutives, type ExecValue } from "../components/ExecFilter";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { useNavLabel } from "../lib/nav-labels";
 import type { Visit } from "../lib/types";
 
 type StatusFilter = "all" | "completed" | "missed" | "in_progress";
@@ -50,6 +51,7 @@ function stateLabel(visit: Visit) {
 
 export function VisitsPage() {
   const { accessToken } = useAuth();
+  const title = useNavLabel("visits");
   const people = useExecutives();
   const [searchParams, setSearchParams] = useSearchParams();
   const [visits, setVisits] = useState<Visit[]>([]);
@@ -91,7 +93,7 @@ export function VisitsPage() {
 
   return (
     <div className="page">
-      <h1>Visits</h1>
+      <h1>{title}</h1>
       <p className="muted">
         Place photo, GPS pin and time are the proof. Filter by executive, date and status to track completed visits.
       </p>

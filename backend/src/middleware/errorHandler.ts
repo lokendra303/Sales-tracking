@@ -47,7 +47,7 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
       success: false,
       error: {
         code: "SERVER_ERROR",
-        message: `Database error: ${hint.slice(0, 240)}. On the server run: npx tsx scripts/apply-location-audit.ts`,
+        message: `Database error: ${hint.slice(0, 240)}. On the server run: ${/visitStartRadiusMeters|visitFinishRadiusMeters|navLabels/i.test(hint) ? "npx tsx scripts/apply-company-config.ts" : "npx tsx scripts/apply-location-audit.ts"}`,
       },
     });
     return;

@@ -12,6 +12,7 @@ import { bestFix, loadLocation } from "@/lib/device-location";
 import { useReminders } from "@/lib/reminders-context";
 import { leadIsOpen, leadStateLabel, money, openCall, openMapPin, openNavigate, openWhatsApp, tempColor, when } from "@/lib/format";
 import { looksLikeMapsLink, parseMapsLink } from "@/lib/maps-link";
+import { visitRules } from "@/lib/geo";
 import { isOffice, isSales } from "@/lib/roles";
 import { colors, typo } from "@/lib/theme";
 
@@ -20,6 +21,7 @@ export default function LeadDetailScreen() {
   const editLocation = (Array.isArray(edit) ? edit[0] : edit) === "location";
   const openedLocation = useRef(false);
   const { accessToken, user } = useAuth();
+  const rules = visitRules(user);
   const reminders = useReminders();
   const [lead, setLead] = useState<Lead | null>(null);
   const [loading, setLoading] = useState(true);
@@ -469,7 +471,7 @@ export default function LeadDetailScreen() {
           <Text style={typo.muted}>
             {office
               ? lead.latitude != null
-                ? "Executives finish the visit within 300 m of this pin."
+                ? `Executives finish the visit within ${rules.finish} m of this pin.`
                 : "No pin yet. Executives cannot finish a visit until you set it."
               : "Update the street address and the Google Maps link. A map link moves the shop pin."}
           </Text>

@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useAuth } from "../lib/auth";
+import { navLabel } from "../lib/nav-labels";
 import { isAdmin, isManager, isPlatformAdmin, roleLabel } from "../lib/roles";
 
 export function AppLayout() {
@@ -9,6 +10,7 @@ export function AppLayout() {
   const admin = isAdmin(user?.roles);
   const manager = isManager(user?.roles);
   const platform = isPlatformAdmin(user);
+  const label = (key: Parameters<typeof navLabel>[1]) => navLabel(user?.navLabels, key);
 
   async function onLogout() {
     await logout();
@@ -27,27 +29,27 @@ export function AppLayout() {
         </div>
         <nav>
           <NavLink to="/" end>
-            Overview
+            {label("overview")}
           </NavLink>
           {manager ? (
             <>
-              <span className="nav-label">Plan</span>
-              <NavLink to="/team">Team</NavLink>
-              <NavLink to="/beat">Beat desk</NavLink>
-              <NavLink to="/visit-plan">Visit plan</NavLink>
-              <span className="nav-label">Review</span>
-              <NavLink to="/visits">Visit proof</NavLink>
-              <NavLink to="/sales">Sales book</NavLink>
-              <NavLink to="/map">Live map</NavLink>
-              <NavLink to="/leads">Pipeline</NavLink>
-              <NavLink to="/new-leads">New leads</NavLink>
-              <NavLink to="/reports">Reports</NavLink>
+              <span className="nav-label">{label("plan")}</span>
+              <NavLink to="/team">{label("team")}</NavLink>
+              <NavLink to="/beat">{label("beat")}</NavLink>
+              <NavLink to="/visit-plan">{label("visitPlan")}</NavLink>
+              <span className="nav-label">{label("review")}</span>
+              <NavLink to="/visits">{label("visits")}</NavLink>
+              <NavLink to="/sales">{label("sales")}</NavLink>
+              <NavLink to="/map">{label("map")}</NavLink>
+              <NavLink to="/leads">{label("leads")}</NavLink>
+              <NavLink to="/new-leads">{label("newLeads")}</NavLink>
+              <NavLink to="/reports">{label("reports")}</NavLink>
             </>
           ) : null}
-          {platform || admin || manager ? <span className="nav-label">Setup</span> : null}
+          {platform || admin || manager ? <span className="nav-label">{label("setup")}</span> : null}
           {platform ? <NavLink to="/registrations">Managers</NavLink> : null}
-          {admin || manager ? <NavLink to="/settings">Company</NavLink> : null}
-          <NavLink to="/profile">Account</NavLink>
+          {admin || manager ? <NavLink to="/settings">{label("company")}</NavLink> : null}
+          <NavLink to="/profile">{label("account")}</NavLink>
         </nav>
         <div className="side-foot">
           <NavLink to="/profile" className="who">

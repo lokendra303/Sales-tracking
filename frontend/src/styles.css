@@ -598,6 +598,26 @@ input:focus, .search:focus, select:focus, textarea:focus {
 .summary-row strong { font-family: Fraunces, Georgia, serif; font-size: 28px; font-weight: 650; line-height: 1.1; }
 .settings-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; margin-top: 14px; }
 .settings-grid .card p { margin: 6px 0; }
+.company-page { display: grid; gap: 12px; align-content: start; }
+.company-page h1 { margin: 0; }
+.company-stack { display: grid; gap: 14px; }
+.company-stack h2, .company-stack h3 { margin: 0; }
+.company-stack h3 { font-size: 16px; margin-top: 4px; }
+.company-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+}
+.nav-names { display: grid; gap: 12px; }
+.nav-names h2, .nav-names p { margin: 0; }
+.nav-name-group { display: grid; gap: 8px; }
+.nav-name-list { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; }
+.nav-name-edit { display: grid; gap: 4px; }
+.nav-name-edit span { display: flex; align-items: baseline; gap: 8px; }
+.nav-name-edit em { font-style: normal; font-weight: 500; color: var(--gold); font-size: 11px; }
+@media (max-width: 720px) {
+  .company-fields, .nav-name-list { grid-template-columns: 1fr; }
+}
 .map-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(240px, 320px);

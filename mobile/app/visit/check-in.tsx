@@ -5,7 +5,7 @@ import { Button, Card, Screen, ScreenHeader } from "@/components/ui";
 import { bestFix, loadLocation } from "@/lib/device-location";
 import { useAuth } from "@/lib/auth";
 import { api, ApiError, isOfflineError, type BeatToday, type CheckPreview, type Visit } from "@/lib/api";
-import { haversineMeters } from "@/lib/geo";
+import { haversineMeters, visitRules } from "@/lib/geo";
 import { persistGet } from "@/lib/persist";
 import { saveLocalVisit } from "@/lib/local-visits";
 import { useOffline } from "@/lib/offline";
@@ -15,7 +15,8 @@ import { colors, typo } from "@/lib/theme";
 type Point = { lat: number; lng: number; accuracy?: number };
 
 export default function CheckInScreen() {
-  const { accessToken } = useAuth();
+  const { accessToken, user } = useAuth();
+  const rules = visitRules(user);
   const offline = useOffline();
   const params = useLocalSearchParams<{ leadId?: string; customerId?: string; beatStopId?: string }>();
   const [preview, setPreview] = useState<CheckPreview | null>(null);
@@ -56,10 +57,12 @@ export default function CheckInScreen() {
       customerId: stop?.customerId ?? target.customerId ?? null,
       beatStopId: stop?.id ?? target.beatStopId ?? null,
       distanceMeters: distance,
-      radiusMeters: 300,
-      withinRadius: distance != null ? distance <= 300 : false,
+      radiusMeters: rules.finish,
+      withinRadius: distance != null ? distance <= rules.finish : false,
+      startRadiusMeters: rules.start,
+      withinStart: rules.start == null || (distance != null && distance - Math.min(point.accuracy ?? 0, 100) <= rules.start),
       hasPin: stop?.placeLat != null,
-      allowUnverified: true,
+      allowUnverified: rules.start == null,
     };
   }
 
@@ -105,7 +108,7 @@ export default function CheckInScreen() {
     locatingRef.current = work;
     return work;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [accessToken, params.leadId, params.customerId, params.beatStopId]);
+  }, [accessToken, params.leadId, params.customerId, params.beatStopId, rules.start, rules.finish]);
 
   useEffect(() => {
     const timer = setTimeout(() => void locate(), 0);
@@ -137,6 +140,15 @@ export default function CheckInScreen() {
         return;
       }
       const checkedInAt = new Date().toISOString();
+      if (rules.start != null && preview?.withinStart === false) {
+        Alert.alert(
+          preview.hasPin ? "Too far to start" : "No shop pin",
+          preview.hasPin
+            ? `You are ${preview.distanceMeters ?? "too far"} m from the shop. Start the visit within ${rules.start} m.`
+            : "Ask your manager to set the shop location before you start.",
+        );
+        return;
+      }
       try {
         const visit = await api<Visit>("/visits/check-in", {
           method: "POST",
@@ -150,6 +162,15 @@ export default function CheckInScreen() {
           return;
         }
         const place = preview ?? (await offlinePreview(point));
+        if (rules.start != null && place.withinStart === false) {
+          Alert.alert(
+            "Too far to start",
+            place.hasPin
+              ? `Start the visit within ${rules.start} m of the shop.`
+              : "Ask your manager to set the shop location before you start.",
+          );
+          return;
+        }
         const job = await offline.enqueue({
           kind: "check-in",
           label: `Check-in · ${place.name}`,
@@ -205,7 +226,7 @@ export default function CheckInScreen() {
         <Text style={styles.pin}>📍</Text>
         <Text style={styles.name}>{preview?.name ?? "Shop check"}</Text>
         <Text style={[typo.muted, { textAlign: "center" }]}>
-          {[preview?.address, preview?.city].filter(Boolean).join(", ") || "Start from anywhere. Finish within 300 m of the shop pin."}
+          {[preview?.address, preview?.city].filter(Boolean).join(", ") || `${rules.startLine} ${rules.finishLine}`}
         </Text>
         {doneVisitId ? (
           <Text style={styles.ok}>Already visited today. This shop is done — no need to visit again.</Text>
@@ -215,12 +236,18 @@ export default function CheckInScreen() {
           <Text style={preview.withinRadius ? styles.ok : styles.warn}>
             {preview.distanceMeters} m from the shop pin
             {coords?.accuracy != null ? ` (GPS ±${Math.round(coords.accuracy)} m)` : ""}.{" "}
-            {preview.withinRadius
-              ? "You can start and finish here."
-              : "You are not at the shop yet. You can still start. Finish within 300 m, or tap Do later on the visit to work on other leads first."}
+            {preview.withinStart === false
+              ? `Move closer. Start within ${preview.startRadiusMeters ?? rules.start} m of the shop pin.`
+              : preview.withinRadius
+                ? "You can start and finish here."
+                : `${rules.start == null ? "You can still start." : "You can start here."} ${rules.finishLine}`}
           </Text>
         ) : preview && !preview.hasPin ? (
-          <Text style={styles.warn}>No shop pin yet. You can start. Ask the manager to correct the location before you finish.</Text>
+          <Text style={styles.warn}>
+            {rules.start
+              ? "No shop pin yet. Ask the manager to set the location before you start."
+              : "No shop pin yet. You can start. Ask the manager to correct the location before you finish."}
+          </Text>
         ) : coords ? (
           <Text style={typo.muted}>GPS ready. Tap Start visit.</Text>
         ) : (
@@ -231,7 +258,7 @@ export default function CheckInScreen() {
       {doneVisitId ? (
         <Button title="View today's visit" tone="green" onPress={() => router.replace(`/visit/${doneVisitId}`)} />
       ) : (
-        <Button title="Start visit" tone="green" onPress={startVisit} loading={starting} />
+        <Button title="Start visit" tone="green" onPress={startVisit} loading={starting} disabled={preview?.withinStart === false} />
       )}
       <Button
         title={coords ? "Check location again" : "Check location"}
@@ -247,7 +274,7 @@ export default function CheckInScreen() {
           onPress={() => openNavigate(preview.placeLat, preview.placeLng, [preview.address, preview.city].filter(Boolean).join(", "))}
         />
       ) : null}
-      <Text style={styles.hint}>Start from anywhere. Your check-in GPS is saved for the manager. Finish within 300 m of the shop pin.</Text>
+      <Text style={styles.hint}>{rules.startLine} Your check-in GPS is saved for the manager. {rules.finishLine}</Text>
     </Screen>
   );
 }

@@ -4,6 +4,7 @@ import { MapView } from "../components/MapView";
 import { useExecutives } from "../components/ExecFilter";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { useNavLabel, visitDistanceCopy } from "../lib/nav-labels";
 import { looksLikeMapsLink, mapsUrl as buildMapsUrl, parseMapsLink } from "../lib/maps";
 import { mobileDigits } from "../lib/phone";
 
@@ -45,7 +46,9 @@ type GeoHit = { lat: number; lng: number; label: string; kind: string };
 
 export function LeadDetailPage() {
   const { id } = useParams();
-  const { accessToken } = useAuth();
+  const { accessToken, user } = useAuth();
+  const distance = visitDistanceCopy(user);
+  const leadsName = useNavLabel("leads");
   const people = useExecutives();
   const [lead, setLead] = useState<Lead | null>(null);
   const [error, setError] = useState("");
@@ -259,7 +262,7 @@ export function LeadDetailPage() {
         }),
       );
       setMatches([]);
-      setNotice("Location saved. The executive finishes the visit within 300 m of this pin.");
+      setNotice(`Location saved. The executive finishes the visit within ${distance.finish} m of this pin.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save the location.");
     } finally {
@@ -286,7 +289,7 @@ export function LeadDetailPage() {
   return (
     <div className="page">
       <p className="kicker">
-        <Link to="/leads">Pipeline</Link>
+        <Link to="/leads">{leadsName}</Link>
       </p>
       <h1>{lead.name}</h1>
       <p className="muted">
@@ -416,8 +419,7 @@ export function LeadDetailPage() {
       <section className="card form wide">
         <h2>Shop location</h2>
         <p className="muted">
-          The executive can start the visit anywhere. Finishing it needs the phone within 300 m of this pin, so place it on the
-          exact shop.
+          {distance.startLine} {distance.finishLine} Place the pin on the exact shop.
         </p>
         <div className="grid-2">
           <label>

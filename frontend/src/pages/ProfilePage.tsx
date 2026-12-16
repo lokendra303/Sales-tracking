@@ -3,10 +3,12 @@ import { PasswordField } from "../components/PasswordField";
 import { api, type ApiUser } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { mobileDigits } from "../lib/phone";
+import { useNavLabel } from "../lib/nav-labels";
 import { accessLabel, isAdmin, isManager, roleLabel } from "../lib/roles";
 
 export function ProfilePage() {
   const { user, accessToken, refreshUser } = useAuth();
+  const account = useNavLabel("account");
   const admin = isAdmin(user?.roles);
   const [name, setName] = useState(user?.name ?? "");
   const [phone, setPhone] = useState(user?.phone ?? "");
@@ -92,7 +94,7 @@ export function ProfilePage() {
       <header className="card profile-hero">
         <div className="profile-avatar" aria-hidden="true">{initial}</div>
         <div>
-          <p className="kicker">Profile</p>
+          <p className="kicker">{account}</p>
           <h1>{user?.name}</h1>
           <p className="muted">
             {admin

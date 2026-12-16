@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { useNavLabel } from "../lib/nav-labels";
 import { isAdmin, isManager, isPlatformAdmin } from "../lib/roles";
 import type { HomeData } from "../lib/types";
 
@@ -33,6 +34,15 @@ export function HomePage() {
 
   const monthPct = home?.targetPercent ?? 0;
   const first = user?.name.split(" ")[0] ?? "";
+  const teamName = useNavLabel("team");
+  const leadsName = useNavLabel("leads");
+  const newLeadsName = useNavLabel("newLeads");
+  const visitsName = useNavLabel("visits");
+  const salesName = useNavLabel("sales");
+  const beatName = useNavLabel("beat");
+  const planName = useNavLabel("visitPlan");
+  const mapName = useNavLabel("map");
+  const reportsName = useNavLabel("reports");
 
   return (
     <div className="page dash">
@@ -51,7 +61,7 @@ export function HomePage() {
       <section className="dash-kpis">
         {manager ? (
           <Link to="/team" className="card kpi">
-            <span className="kicker">Team</span>
+            <span className="kicker">{teamName}</span>
             <span className="stat">{people}</span>
             <span className="muted">People on the roster</span>
           </Link>
@@ -67,19 +77,19 @@ export function HomePage() {
           <Link to="/leads" className="card kpi">
             <span className="kicker">Today</span>
             <span className="stat">{home?.todayLeads ?? 0}</span>
-            <span className="muted">New leads</span>
+            <span className="muted">{newLeadsName}</span>
           </Link>
         ) : null}
         {manager ? (
           <Link to="/visits" className="card kpi">
-            <span className="kicker">Visits</span>
+            <span className="kicker">{visitsName}</span>
             <span className="stat">{home?.todayVisits ?? 0}</span>
             <span className="muted">Checked in today</span>
           </Link>
         ) : null}
         {manager ? (
           <Link to="/sales" className="card kpi">
-            <span className="kicker">Sales</span>
+            <span className="kicker">{salesName}</span>
             <span className="stat">{money(home?.todaySalesAmount)}</span>
             <span className="muted">Booked today</span>
           </Link>
@@ -116,12 +126,13 @@ export function HomePage() {
 
       {manager ? (
         <nav className="dash-links">
-          <Link to="/beat">Beat desk</Link>
-          <Link to="/visit-plan">Visit plan</Link>
-          <Link to="/visits">Visit proof</Link>
-          <Link to="/map">Live map</Link>
-          <Link to="/new-leads">New leads</Link>
-          <Link to="/reports">Reports</Link>
+          <Link to="/beat">{beatName}</Link>
+          <Link to="/visit-plan">{planName}</Link>
+          <Link to="/visits">{visitsName}</Link>
+          <Link to="/map">{mapName}</Link>
+          <Link to="/leads">{leadsName}</Link>
+          <Link to="/new-leads">{newLeadsName}</Link>
+          <Link to="/reports">{reportsName}</Link>
         </nav>
       ) : null}
 

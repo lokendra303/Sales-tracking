@@ -2,10 +2,15 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { API_BASE, api, refreshAccessToken } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { useNavLabel } from "../lib/nav-labels";
 import type { Funnel, TeamReport, TargetRow } from "../lib/types";
 
 export function ReportsPage() {
   const { accessToken } = useAuth();
+  const title = useNavLabel("reports");
+  const leadsName = useNavLabel("leads");
+  const visitsName = useNavLabel("visits");
+  const mapName = useNavLabel("map");
   const [team, setTeam] = useState<TeamReport | null>(null);
   const [funnel, setFunnel] = useState<Funnel | null>(null);
   const [amounts, setAmounts] = useState<Record<number, string>>({});
@@ -70,7 +75,7 @@ export function ReportsPage() {
 
   return (
     <div className="page wide">
-      <h1>Reports</h1>
+      <h1>{title}</h1>
       <p className="muted">Monthly targets, today’s work, and the lead → visit → sale funnel. No kilometre score.</p>
       <div className="toolbar">
         <button className="btn blue" onClick={exportExcel}>
@@ -118,11 +123,11 @@ export function ReportsPage() {
                   {person.monthTarget ? person.monthTarget.toLocaleString("en-IN") : "—"} · {person.targetPercent}%
                 </div>
                 <div className="muted">
-                  <Link to={`/leads?assigneeId=${person.userId}`}>Leads</Link>
+                  <Link to={`/leads?assigneeId=${person.userId}`}>{leadsName}</Link>
                   {" · "}
-                  <Link to={`/visits?userId=${person.userId}`}>Visits</Link>
+                  <Link to={`/visits?userId=${person.userId}`}>{visitsName}</Link>
                   {" · "}
-                  <Link to="/map">Live map</Link>
+                  <Link to="/map">{mapName}</Link>
                 </div>
               </div>
             </div>

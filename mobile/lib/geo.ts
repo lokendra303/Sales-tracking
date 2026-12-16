@@ -1,5 +1,18 @@
 export const FINISH_RADIUS_METERS = 300;
 
+export function visitRules(user?: { visitStartRadiusMeters?: number | null; visitFinishRadiusMeters?: number | null } | null) {
+  const startRaw = user?.visitStartRadiusMeters;
+  const finishRaw = user?.visitFinishRadiusMeters;
+  const start = startRaw != null && startRaw > 0 ? startRaw : null;
+  const finish = finishRaw != null && finishRaw > 0 ? finishRaw : FINISH_RADIUS_METERS;
+  return {
+    start,
+    finish,
+    startLine: start ? `Start within ${start} m of the shop pin.` : "You can start a visit from anywhere.",
+    finishLine: `Finish within ${finish} m of the shop pin.`,
+  };
+}
+
 export function haversineMeters(
   a: { lat: number; lng: number },
   b: { lat: number; lng: number },

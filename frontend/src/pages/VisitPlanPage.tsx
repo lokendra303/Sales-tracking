@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { ExecFilter, type ExecValue } from "../components/ExecFilter";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { useNavLabel } from "../lib/nav-labels";
 
 type PlanLead = {
   sequence: number;
@@ -136,6 +137,8 @@ function fallbackWeek(person: PlanPerson, days: string[], todayIso: string): Wee
 
 export function VisitPlanPage() {
   const { accessToken } = useAuth();
+  const title = useNavLabel("visitPlan");
+  const beatName = useNavLabel("beat");
   const [searchParams, setSearchParams] = useSearchParams();
   const [people, setPeople] = useState<PlanPerson[]>([]);
   const [date, setDate] = useState("");
@@ -348,11 +351,11 @@ export function VisitPlanPage() {
   return (
     <div className="page wide">
       <p className="kicker">Today · {dayLabel}</p>
-      <h1>Visit plan</h1>
+      <h1>{title}</h1>
       <p className="muted">
         See each salesperson’s beat for today and the next six days, or open the people view for today’s lead progress.
       </p>
-      <div className="page-tabs" role="tablist" aria-label="Visit plan view">
+      <div className="page-tabs" role="tablist" aria-label={`${title} view`}>
         <button type="button" role="tab" aria-selected={view === "week"} className={view === "week" ? "on" : ""} onClick={() => setPlanView("week")}>
           Week table
         </button>
@@ -454,7 +457,7 @@ export function VisitPlanPage() {
                       </li>
                     ))}
                 </ul>
-                <p className="muted">This cannot be undone from here. You can assign them again on Beat desk.</p>
+                <p className="muted">This cannot be undone from here. You can assign them again on {beatName}.</p>
                 <div className="toolbar" style={{ marginTop: 8 }}>
                   <button className="btn" type="button" disabled={busyId === draft.person.userId} onClick={() => setDraft({ ...draft, step: "pick" })}>
                     No

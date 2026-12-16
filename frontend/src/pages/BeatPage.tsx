@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { useNavLabel } from "../lib/nav-labels";
 
 type Person = { userId: number; name: string; stopCount?: number };
 type Member = {
@@ -205,6 +206,8 @@ function HqPicker({
 
 export function BeatPage() {
   const { accessToken } = useAuth();
+  const title = useNavLabel("beat");
+  const planName = useNavLabel("visitPlan");
   const [people, setPeople] = useState<Person[]>([]);
   const [beats, setBeats] = useState<Beat[]>([]);
   const [selectedBeatId, setSelectedBeatId] = useState<number | null>(null);
@@ -554,7 +557,7 @@ export function BeatPage() {
         const hasToday = savedDates.includes(today);
         setNotice(
           `${who} gets “${selected.name}” on ${savedDates.length} date${savedDates.length === 1 ? "" : "s"}.${
-            hasToday ? " Today shows on Visit plan." : " Future days are upcoming."
+            hasToday ? ` Today shows on ${planName}.` : " Future days are upcoming."
           }`,
         );
       } else if (datesChanged && !savedDates.length) {
@@ -665,7 +668,7 @@ export function BeatPage() {
 
       <section>
             <div className="hq-bar">
-              <h1>Beats</h1>
+              <h1>{title}</h1>
               <label className="hq-filter">
                 <span>Headquarters</span>
                 <select value={hqFilter} onChange={(event) => setHqFilter(event.target.value)}>
@@ -1080,7 +1083,7 @@ export function BeatPage() {
                       ) : (
                         <div className="beat-plan-box">
                           <p className="muted beat-plan-help">
-                            Auto-repeat every week / cycle. Visit plan picks today’s slot from this.
+                            Auto-repeat every week / cycle. {planName} picks today’s slot from this.
                           </p>
                           <div className="toolbar" style={{ marginTop: 0 }}>
                             {[7, 15, 30].map((count) => (

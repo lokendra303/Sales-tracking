@@ -27,6 +27,8 @@ export type ApiUser = {
   liveLocationEnabled: boolean;
   currency: string;
   timezone: string;
+  visitStartRadiusMeters?: number | null;
+  visitFinishRadiusMeters?: number | null;
 };
 
 export type TeamPerson = {
@@ -342,6 +344,8 @@ export type CheckPreview = {
   distanceMeters: number | null;
   radiusMeters: number;
   withinRadius: boolean;
+  startRadiusMeters?: number | null;
+  withinStart?: boolean;
   hasPin: boolean;
   allowUnverified: boolean;
 };

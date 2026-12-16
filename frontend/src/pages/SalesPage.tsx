@@ -2,10 +2,12 @@ import { useEffect, useState } from "react";
 import { ExecFilter, useExecutives, type ExecValue } from "../components/ExecFilter";
 import { api, apiBlob } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { useNavLabel } from "../lib/nav-labels";
 import type { Sale } from "../lib/types";
 
 export function SalesPage() {
   const { accessToken } = useAuth();
+  const title = useNavLabel("sales");
   const people = useExecutives();
   const [sales, setSales] = useState<Sale[]>([]);
   const [exec, setExec] = useState<ExecValue>("all");
@@ -38,7 +40,7 @@ export function SalesPage() {
 
   return (
     <div className="page">
-      <h1>Sales</h1>
+      <h1>{title}</h1>
       <p className="muted">Recorded as amount + note. Pick an executive to see only their sales.</p>
       <ExecFilter people={people} value={exec} onChange={setExec} />
       <div className="summary-row">
