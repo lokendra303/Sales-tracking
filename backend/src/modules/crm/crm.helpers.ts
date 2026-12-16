@@ -65,6 +65,7 @@ export function publicLead(lead: {
   followUps?: { id: number; type: string; dueAt: Date; doneAt: Date | null; notes: string | null }[];
   visits?: { id: number; status: string; outcome: string | null; checkedInAt: Date }[];
   beatMembers?: {
+    id: number;
     beat: { id: number; name: string; territory: string | null; active: boolean } | null;
   }[];
 }) {
@@ -74,12 +75,12 @@ export function publicLead(lead: {
     .sort((a, b) => a.dueAt.getTime() - b.dueAt.getTime())[0];
 
   const beats = (lead.beatMembers ?? [])
-    .map((row) => row.beat)
-    .filter((beat): beat is { id: number; name: string; territory: string | null; active: boolean } => Boolean(beat?.active))
-    .map((beat) => ({
-      id: beat.id,
-      name: beat.name,
-      hq: beat.territory?.trim() || null,
+    .filter((row) => row.beat?.active)
+    .map((row) => ({
+      id: row.beat!.id,
+      memberId: row.id,
+      name: row.beat!.name,
+      hq: row.beat!.territory?.trim() || null,
     }));
 
   return {

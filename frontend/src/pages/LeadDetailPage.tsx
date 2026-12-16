@@ -14,6 +14,7 @@ type Lead = {
   phone: string;
   contactPerson: string | null;
   businessType: string | null;
+  productInterest?: string | null;
   notes: string | null;
   potential: number | null;
   temperature: "HOT" | "WARM" | "COLD";
@@ -28,6 +29,7 @@ type Lead = {
   createdByName?: string | null;
   assigneeId: number | null;
   assigneeName: string | null;
+  beats?: { id: number; memberId?: number; name: string; hq: string | null }[];
 };
 
 function mapsUrl(lead: Lead) {
@@ -66,10 +68,13 @@ export function LeadDetailPage() {
     phone: "",
     contactPerson: "",
     businessType: "",
+    productInterest: "",
     potential: "",
     temperature: "WARM" as Lead["temperature"],
     notes: "",
   });
+  const [beats, setBeats] = useState<{ id: number; name: string; territory?: string | null; assigneeName: string | null }[]>([]);
+  const [beatId, setBeatId] = useState("");
 
   function applyLead(next: Lead) {
     setLead(next);
@@ -78,6 +83,7 @@ export function LeadDetailPage() {
       phone: next.phone,
       contactPerson: next.contactPerson ?? "",
       businessType: next.businessType ?? "",
+      productInterest: next.productInterest ?? "",
       potential: next.potential != null ? String(next.potential) : "",
       temperature: next.temperature ?? "WARM",
       notes: next.notes ?? "",
@@ -86,7 +92,15 @@ export function LeadDetailPage() {
     setMapsLink(next.mapsLink ?? "");
     setCity(next.city ?? "");
     setPin(next.latitude != null && next.longitude != null ? { lat: next.latitude, lng: next.longitude } : null);
+    setBeatId(next.beats?.[0] ? String(next.beats[0].id) : "");
   }
+
+  useEffect(() => {
+    if (!accessToken) return;
+    api<{ id: number; name: string; territory?: string | null; assigneeName: string | null }[]>("/beats", { token: accessToken })
+      .then(setBeats)
+      .catch(() => undefined);
+  }, [accessToken]);
 
   async function load() {
     if (!accessToken || !id) return;
@@ -152,12 +166,32 @@ export function LeadDetailPage() {
             phone: form.phone,
             contactPerson: form.contactPerson.trim(),
             businessType: form.businessType.trim(),
+            productInterest: form.productInterest.trim() || null,
             potential: form.potential ? Number(form.potential) : null,
             temperature: form.temperature,
             notes: form.notes.trim(),
+            address: address.trim(),
+            mapsLink: mapsLink.trim(),
+            city: city.trim(),
+            ...(pin ? { latitude: pin.lat, longitude: pin.lng } : {}),
           }),
         }),
       );
+      const currentBeat = lead.beats?.[0];
+      const nextBeat = beatId ? Number(beatId) : null;
+      if ((currentBeat?.id ?? null) !== nextBeat) {
+        if (nextBeat) {
+          await api(`/beats/${nextBeat}/members`, {
+            method: "POST",
+            token: accessToken,
+            body: JSON.stringify({ leadId: lead.id }),
+          });
+        }
+        if (currentBeat?.memberId) {
+          await api(`/beats/members/${currentBeat.memberId}`, { method: "DELETE", token: accessToken });
+        }
+        await load();
+      }
       setEditing(false);
       setNotice("Lead details saved.");
     } catch (err) {
@@ -378,11 +412,30 @@ export function LeadDetailPage() {
             </label>
             <label>
               Contact person
-              <input value={form.contactPerson} onChange={(e) => setForm({ ...form, contactPerson: e.target.value })} />
+              <input value={form.contactPerson} onChange={(e) => setForm({ ...form, contactPerson: e.target.value })} placeholder="Who you meet" />
+            </label>
+            <label>
+              Beat
+              <select value={beatId} onChange={(e) => setBeatId(e.target.value)}>
+                <option value="">No beat</option>
+                {beats.map((beat) => (
+                  <option key={beat.id} value={beat.id}>
+                    {beat.name} · {beat.territory?.trim() || "No HQ"} · {beat.assigneeName || "No salesperson yet"}
+                  </option>
+                ))}
+              </select>
             </label>
             <label>
               Business type
-              <input value={form.businessType} onChange={(e) => setForm({ ...form, businessType: e.target.value })} />
+              <input value={form.businessType} onChange={(e) => setForm({ ...form, businessType: e.target.value })} placeholder="Retail, distributor…" />
+            </label>
+            <label>
+              Product / service interest
+              <input
+                value={form.productInterest}
+                onChange={(e) => setForm({ ...form, productInterest: e.target.value })}
+                placeholder="What they may buy"
+              />
             </label>
             <label>
               Potential (₹)
@@ -405,17 +458,59 @@ export function LeadDetailPage() {
               <span className="muted">How soon this shop may buy.</span>
             </label>
           </div>
+          <div className="grid-2">
+            <label>
+              Address
+              <input
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                onPaste={onAddressPaste}
+                placeholder="Street, area, landmark"
+              />
+            </label>
+            <label>
+              City
+              <input value={city} onChange={(e) => setCity(e.target.value)} placeholder="City" />
+            </label>
+          </div>
+          <label>
+            Google Maps link
+            <input
+              value={mapsLink}
+              onChange={(e) => setMapsLink(e.target.value)}
+              onPaste={onMapsPaste}
+              placeholder="https://maps.app.goo.gl/…"
+              inputMode="url"
+              autoComplete="off"
+            />
+          </label>
+          <div className="toolbar">
+            <button className="btn blue" type="button" onClick={() => findAddress()}>
+              Find on map
+            </button>
+            <button className="link" type="button" onClick={useMyLocation}>
+              Use my location
+            </button>
+            {pin ? (
+              <span className="muted">
+                Pin {pin.lat.toFixed(5)}, {pin.lng.toFixed(5)}
+              </span>
+            ) : (
+              <span className="muted">Click the map to drop the shop pin.</span>
+            )}
+          </div>
+          <MapView pins={pins} height={280} onPick={(lat, lng) => setPin({ lat, lng })} />
           <label>
             Notes
             <textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} rows={3} />
           </label>
-          <p className="muted">Change the address and map pin in Shop location below.</p>
           <button className="btn green" disabled={saving}>
             {saving ? "Saving…" : "Save details"}
           </button>
         </form>
       ) : null}
 
+      {!editing ? (
       <section className="card form wide">
         <h2>Shop location</h2>
         <p className="muted">
@@ -477,6 +572,7 @@ export function LeadDetailPage() {
           {saving ? "Saving…" : "Save location"}
         </button>
       </section>
+      ) : null}
     </div>
   );
 }

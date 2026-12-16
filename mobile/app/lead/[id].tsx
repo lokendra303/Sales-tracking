@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { router, useFocusEffect, useLocalSearchParams, type Href } from "expo-router";
 import { ActivityIndicator, Alert, Image, Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -7,7 +7,7 @@ import { leadStage, stageColors } from "@/lib/lead-stage";
 import { ActionRow, Badge, Button, Card, Chip, EmptyState, Field, Screen, ScreenHeader } from "@/components/ui";
 import { mobileDigits } from "@/lib/phone";
 import { useAuth } from "@/lib/auth";
-import { api, type Lead } from "@/lib/api";
+import { api, type Lead, type PermanentBeat } from "@/lib/api";
 import { bestFix, loadLocation } from "@/lib/device-location";
 import { useReminders } from "@/lib/reminders-context";
 import { leadIsOpen, leadStateLabel, money, openCall, openMapPin, openNavigate, openWhatsApp, tempColor, when } from "@/lib/format";
@@ -38,12 +38,15 @@ export default function LeadDetailScreen() {
   const [matches, setMatches] = useState<{ lat: number; lng: number; label: string }[]>([]);
   const [locating, setLocating] = useState(false);
   const [editingDetails, setEditingDetails] = useState(false);
+  const [beats, setBeats] = useState<PermanentBeat[]>([]);
+  const [beatId, setBeatId] = useState<number | null>(null);
   const [savingDetails, setSavingDetails] = useState(false);
   const [form, setForm] = useState({
     name: "",
     phone: "",
     contactPerson: "",
     businessType: "",
+    productInterest: "",
     potential: "",
     temperature: "WARM",
     notes: "",
@@ -61,6 +64,7 @@ export default function LeadDetailScreen() {
         phone: next.phone,
         contactPerson: next.contactPerson ?? "",
         businessType: next.businessType ?? "",
+        productInterest: next.productInterest ?? "",
         potential: next.potential != null ? String(next.potential) : "",
         temperature: next.temperature ?? "WARM",
         notes: next.notes ?? "",
@@ -69,6 +73,7 @@ export default function LeadDetailScreen() {
       setMapsLink(next.mapsLink ?? "");
       setCity(next.city ?? "");
       setPin(next.latitude != null && next.longitude != null ? { lat: next.latitude, lng: next.longitude } : null);
+      setBeatId(next.beats?.[0]?.id ?? null);
       if (editLocation && !openedLocation.current) {
         openedLocation.current = true;
         setEditing(true);
@@ -86,6 +91,13 @@ export default function LeadDetailScreen() {
       load();
     }, [load]),
   );
+
+  useEffect(() => {
+    if (!accessToken || !office) return;
+    api<PermanentBeat[]>("/beats", { token: accessToken })
+      .then(setBeats)
+      .catch(() => undefined);
+  }, [accessToken, office]);
 
   async function decide(decision: "APPROVED" | "REJECTED") {
     if (!accessToken || !id) return;
@@ -152,11 +164,33 @@ export default function LeadDetailScreen() {
           phone: form.phone,
           contactPerson: form.contactPerson.trim(),
           businessType: form.businessType.trim(),
+          productInterest: form.productInterest.trim() || null,
           potential: form.potential ? Number(form.potential) : null,
           temperature: form.temperature,
           notes: form.notes.trim(),
+          address: address.trim(),
+          mapsLink: mapsLink.trim(),
+          city: city.trim(),
+          ...(pin
+            ? { latitude: pin.lat, longitude: pin.lng }
+            : lead?.latitude != null && lead?.longitude != null
+              ? { latitude: lead.latitude, longitude: lead.longitude }
+              : {}),
         }),
       });
+      const currentBeat = lead?.beats?.[0];
+      if ((currentBeat?.id ?? null) !== beatId) {
+        if (beatId) {
+          await api(`/beats/${beatId}/members`, {
+            method: "POST",
+            token: accessToken,
+            body: JSON.stringify({ leadId: Number(id) }),
+          });
+        }
+        if (currentBeat?.memberId) {
+          await api(`/beats/members/${currentBeat.memberId}`, { method: "DELETE", token: accessToken });
+        }
+      }
       setEditingDetails(false);
       await load();
       Alert.alert("Saved", "Lead details updated.");
@@ -440,7 +474,48 @@ export default function LeadDetailScreen() {
                 label="Business type"
                 value={form.businessType}
                 onChangeText={(businessType) => setForm({ ...form, businessType })}
+                placeholder="Retail, distributor…"
               />
+              <Field
+                label="Product / service interest"
+                value={form.productInterest}
+                onChangeText={(productInterest) => setForm({ ...form, productInterest })}
+                placeholder="What they may buy"
+              />
+              <Field label="Address" value={address} onChangeText={setAddress} placeholder="Street, area, landmark" />
+              <Field
+                label="Google Maps link"
+                value={mapsLink}
+                onChangeText={(text) => {
+                  setMapsLink(text);
+                  if (looksLikeMapsLink(text.trim())) void findAddress(text.trim(), true);
+                }}
+                placeholder="https://maps.app.goo.gl/…"
+                autoCapitalize="none"
+                autoCorrect={false}
+                keyboardType="url"
+              />
+              <Field label="City" value={city} onChangeText={setCity} placeholder="City" />
+              <Text style={typo.muted}>{pin ? `Pin ${pin.lat.toFixed(5)}, ${pin.lng.toFixed(5)}` : "No pin yet."}</Text>
+              <ActionRow>
+                <Button title="Find on map" tone="outline" flex onPress={() => findAddress()} disabled={locating} />
+                <Button title="Use my GPS" tone="outline" flex onPress={pinHere} disabled={locating} />
+              </ActionRow>
+              {office ? (
+                <View style={styles.field}>
+                  <Text style={styles.label}>Beat</Text>
+                  <Text style={typo.muted}>Every beat is listed. The shop stays with that beat’s salesperson.</Text>
+                  {beats.map((beat) => {
+                    const on = beat.id === beatId;
+                    const label = `${beat.name} · ${beat.territory?.trim() || "No HQ"} · ${beat.assigneeName || "No salesperson yet"}`;
+                    return (
+                      <Pressable key={beat.id} onPress={() => setBeatId(on ? null : beat.id)}>
+                        <Text style={on ? styles.picked : styles.option}>{label}</Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              ) : null}
               <Field
                 label="Potential (₹)"
                 value={form.potential}
@@ -465,7 +540,7 @@ export default function LeadDetailScreen() {
         </Card>
       ) : null}
 
-      {office || sales ? (
+      {(office || sales) && !editingDetails ? (
         <Card>
           <Text style={styles.section}>Shop location</Text>
           <Text style={typo.muted}>
@@ -609,6 +684,8 @@ const styles = StyleSheet.create({
   section: { fontSize: 16, fontWeight: "800", color: colors.text, marginTop: 8 },
   followTitle: { fontWeight: "800", color: colors.text },
   link: { color: colors.blue, fontWeight: "800" },
+  field: { gap: 6 },
+  label: { fontWeight: "800", color: colors.text },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   option: { ...typo.muted, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: colors.line },
   picked: { color: colors.green, fontWeight: "800", paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: colors.line },

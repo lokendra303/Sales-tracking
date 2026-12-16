@@ -47,7 +47,7 @@ export type TeamPerson = {
   isOwner?: boolean;
 };
 
-export type LeadBeatRef = { id: number; name: string; hq: string | null };
+export type LeadBeatRef = { id: number; name: string; hq: string | null; memberId?: number };
 
 export type Lead = {
   id: number;
