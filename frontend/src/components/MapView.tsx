@@ -11,6 +11,12 @@ export type MapPin = {
   named?: boolean;
 };
 
+function metersApart(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
+  const dLat = (a.lat - b.lat) * 111320;
+  const dLng = (a.lng - b.lng) * 111320 * Math.cos((a.lat * Math.PI) / 180);
+  return Math.hypot(dLat, dLng);
+}
+
 function escapeHtml(value: string) {
   return value.replace(/[&<>"']/g, (ch) => {
     if (ch === "&") return "&amp;";
@@ -58,9 +64,14 @@ export function MapView({
       const lng = Number(pin.lng);
       return Number.isFinite(lat) && Number.isFinite(lng) ? [{ ...pin, lat, lng }] : [];
     });
+    const namedSpots: { lat: number; lng: number }[] = [];
     for (const pin of valid) {
+      const stack = pin.named
+        ? namedSpots.filter((spot) => metersApart(spot, pin) < 40).length
+        : 0;
+      if (pin.named) namedSpots.push(pin);
       const accuracy = pin.accuracy != null && pin.accuracy > 0 && pin.accuracy < 500 ? pin.accuracy : null;
-      if (accuracy) {
+      if (accuracy && stack === 0) {
         marks.current.push(
           L.circle([pin.lat, pin.lng], {
             radius: accuracy,
@@ -74,9 +85,10 @@ export function MapView({
       const popup = `<strong>${escapeHtml(pin.label)}</strong><br/>${pin.lat.toFixed(6)}, ${pin.lng.toFixed(6)}${pin.extra ? `<br/>${escapeHtml(pin.extra)}` : ""}`;
       const marker = pin.named
         ? L.marker([pin.lat, pin.lng], {
+            zIndexOffset: stack * 10,
             icon: L.divIcon({
               className: "live-pin",
-              html: `<span class="live-dot"></span><span class="live-name">${escapeHtml(pin.label)}</span>`,
+              html: `<span class="live-dot"${stack ? ' style="visibility:hidden"' : ""}></span><span class="live-name" style="top:${stack * 28 - 2}px">${escapeHtml(pin.label)}</span>`,
               iconSize: [28, 28],
               iconAnchor: [8, 8],
             }),
@@ -91,7 +103,10 @@ export function MapView({
       marks.current.push(marker);
     }
     const show = () => {
-      if (valid.length === 1) map.flyTo([valid[0].lat, valid[0].lng], 16, { duration: 0.45 });
+      const spread =
+        valid.length > 1 &&
+        valid.some((pin, index) => valid.some((other, otherIndex) => otherIndex > index && metersApart(pin, other) > 80));
+      if (valid.length === 1 || (valid.length > 1 && !spread)) map.flyTo([valid[0].lat, valid[0].lng], 16, { duration: 0.45 });
       else if (valid.length > 1) {
         map.fitBounds(
           L.latLngBounds(valid.map((pin) => [pin.lat, pin.lng])),

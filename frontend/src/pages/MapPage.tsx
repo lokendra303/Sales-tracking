@@ -41,7 +41,8 @@ export function MapPage() {
   const [people, setPeople] = useState<FieldTeammate[]>([]);
   const [activity, setActivity] = useState<FieldActivity | null>(null);
   const [historyExec, setHistoryExec] = useState<ExecValue>("all");
-  const [historyDate, setHistoryDate] = useState(todayIso);
+  const [historyFrom, setHistoryFrom] = useState(todayIso);
+  const [historyTo, setHistoryTo] = useState(todayIso);
   const [exec, setExec] = useState<ExecValue>("all");
   const [tab, setTab] = useState<"live" | "history">("live");
   const [spot, setSpot] = useState<(FieldActivityItem & { personName: string }) | null>(null);
@@ -64,7 +65,7 @@ export function MapPage() {
   }, [accessToken]);
 
   useEffect(() => {
-    if (!accessToken || typeof historyExec !== "number" || !historyDate) {
+    if (!accessToken || typeof historyExec !== "number" || !historyFrom || !historyTo) {
       setActivity(null);
       return;
     }
@@ -72,7 +73,7 @@ export function MapPage() {
     async function loadActivity() {
       try {
         const data = await api<FieldActivity>(
-          `/field/activity?userId=${historyExec}&date=${historyDate}`,
+          `/field/activity?userId=${historyExec}&from=${historyFrom}&to=${historyTo}`,
           { token: accessToken },
         );
         if (!stop) setActivity(data);
@@ -86,11 +87,11 @@ export function MapPage() {
       stop = true;
       window.clearInterval(timer);
     };
-  }, [accessToken, historyExec, historyDate]);
+  }, [accessToken, historyExec, historyFrom, historyTo]);
 
   useEffect(() => {
     setSpot(null);
-  }, [historyExec, historyDate]);
+  }, [historyExec, historyFrom, historyTo]);
 
   const liveOn = Boolean(user?.liveLocationEnabled);
   const visible = typeof exec === "number" ? people.filter((person) => person.userId === exec) : people;
@@ -137,12 +138,34 @@ export function MapPage() {
       {error ? <p className="error">{error}</p> : null}
       {tab === "history" ? (
         <div className="activity-log">
-          <p className="muted">Pick a person and a date. Tap a coordinate to see it on this map.</p>
+          <p className="muted">Pick a person and a date range. Tap a coordinate to see it on this map.</p>
           <div className="filters">
             <ExecFilter people={executives} value={historyExec} onChange={setHistoryExec} allLabel="Choose a person" />
             <label>
-              Date
-              <input type="date" value={historyDate} max={todayIso()} onChange={(event) => setHistoryDate(event.target.value || todayIso())} />
+              From
+              <input
+                type="date"
+                value={historyFrom}
+                max={historyTo || todayIso()}
+                onChange={(event) => {
+                  const next = event.target.value || todayIso();
+                  setHistoryFrom(next);
+                  if (historyTo < next) setHistoryTo(next);
+                }}
+              />
+            </label>
+            <label>
+              To
+              <input
+                type="date"
+                value={historyTo}
+                min={historyFrom}
+                max={todayIso()}
+                onChange={(event) => {
+                  const next = event.target.value || historyFrom || todayIso();
+                  setHistoryTo(next < historyFrom ? historyFrom : next);
+                }}
+              />
             </label>
           </div>
           <div className="history-layout">
@@ -186,7 +209,7 @@ export function MapPage() {
                 </table>
               </div>
             ) : (
-              <p className="muted">No location saved for this person on this date.</p>
+              <p className="muted">No location saved for this person in this range.</p>
             )
           ) : (
             <p className="muted">Choose a person to see that day’s locations.</p>

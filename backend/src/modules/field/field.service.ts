@@ -397,11 +397,15 @@ export async function teamLocations(tenantId: number, roles: RoleCode[]) {
   });
 }
 
-export async function listActivity(tenantId: number, roles: RoleCode[], userId: number, date: string) {
+export async function listActivity(tenantId: number, roles: RoleCode[], userId: number, from: string, to: string) {
   if (!isManager(roles)) throw forbidden();
-  const start = new Date(`${date}T00:00:00.000+05:30`);
-  const end = new Date(`${date}T23:59:59.999+05:30`);
+  const start = new Date(`${from}T00:00:00.000+05:30`);
+  const end = new Date(`${to}T23:59:59.999+05:30`);
   if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) throw badRequest("Choose a valid date.");
+  if (end < start) throw badRequest("The end date is before the start date.");
+  if (end.getTime() - start.getTime() > 92 * 24 * 60 * 60 * 1000) {
+    throw badRequest("Choose a range of 90 days or less.");
+  }
   const person = await prisma.user.findFirst({
     where: { id: userId, tenantId },
     select: { id: true, name: true },
@@ -410,7 +414,7 @@ export async function listActivity(tenantId: number, roles: RoleCode[], userId: 
   const rows = await prisma.locationAudit.findMany({
     where: { tenantId, userId, capturedAt: { gte: start, lte: end } },
     orderBy: { capturedAt: "desc" },
-    take: 500,
+    take: 1000,
   });
   return {
     userId: person.id,

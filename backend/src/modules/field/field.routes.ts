@@ -73,10 +73,11 @@ fieldRouter.get(
     const query = z
       .object({
         userId: z.coerce.number().int().positive(),
-        date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
       })
       .parse(req.query);
-    const data = await field.listActivity(req.auth!.tenantId, req.auth!.roles, query.userId, query.date);
+    const data = await field.listActivity(req.auth!.tenantId, req.auth!.roles, query.userId, query.from, query.to);
     res.json({ success: true, data });
   }),
 );

@@ -35,12 +35,19 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
     err && typeof err === "object" && "code" in err ? String((err as { code?: string }).code) : "";
   const raw = err instanceof Error ? err.message : "";
   if (prismaCode.startsWith("P") || /Unknown column|doesn't exist|Unknown arg|Table .* doesn't exist/i.test(raw)) {
-    const hint = raw.split("\n")[0]?.slice(0, 240) || "Database schema is out of date.";
+    const lines = raw
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean);
+    const hint =
+      lines.find((line) => /unknown column|does not exist|doesn't exist|unknown arg/i.test(line)) ??
+      lines[0] ??
+      "Database schema is out of date.";
     res.status(500).json({
       success: false,
       error: {
         code: "SERVER_ERROR",
-        message: `Database error: ${hint}. Run the beat/lead SQL migration scripts and restart the API.`,
+        message: `Database error: ${hint.slice(0, 240)}. On the server run: npx tsx scripts/apply-location-audit.ts`,
       },
     });
     return;

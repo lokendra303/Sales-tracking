@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 
@@ -114,6 +114,91 @@ function AssignmentCalendar({
           ),
         )}
       </div>
+    </div>
+  );
+}
+
+function HqPicker({
+  hqs,
+  value,
+  onChange,
+  disabled,
+}: {
+  hqs: Hq[];
+  value: string;
+  onChange: (value: string) => void;
+  disabled?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const chosen = value === "new" ? null : hqs.find((hq) => String(hq.id) === value);
+
+  useEffect(() => {
+    if (!open) return;
+    function onPointer(event: MouseEvent) {
+      if (!root.current?.contains(event.target as Node)) setOpen(false);
+    }
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setOpen(false);
+    }
+    document.addEventListener("mousedown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  return (
+    <div className={`hq-picker${open ? " open" : ""}`} ref={root}>
+      <button
+        type="button"
+        className="hq-picker-btn"
+        disabled={disabled}
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        onClick={() => setOpen((next) => !next)}
+      >
+        <span className={chosen || value === "new" ? "" : "muted"}>{value === "new" ? "New headquarters" : chosen?.name ?? "Select HQ"}</span>
+        <span className="hq-picker-caret" aria-hidden="true" />
+      </button>
+      {open ? (
+        <div className="hq-picker-menu" role="listbox">
+          <button type="button" role="option" aria-selected={value === ""} className={value === "" ? "on" : ""} onClick={() => { onChange(""); setOpen(false); }}>
+            Select HQ
+          </button>
+          <div className="hq-picker-list">
+            {hqs.map((hq) => (
+              <button
+                key={hq.id}
+                type="button"
+                role="option"
+                aria-selected={value === String(hq.id)}
+                className={value === String(hq.id) ? "on" : ""}
+                onClick={() => {
+                  onChange(String(hq.id));
+                  setOpen(false);
+                }}
+              >
+                {hq.name}
+              </button>
+            ))}
+            {!hqs.length ? <p className="muted">No headquarters yet.</p> : null}
+          </div>
+          <button
+            type="button"
+            role="option"
+            aria-selected={value === "new"}
+            className={`hq-picker-add${value === "new" ? " on" : ""}`}
+            onClick={() => {
+              onChange("new");
+              setOpen(false);
+            }}
+          >
+            + Add new HQ
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -636,15 +721,7 @@ export function BeatPage() {
                   placeholder="Beat name e.g. Beat 1"
                   style={{ flex: 1, minWidth: 140 }}
                 />
-                <select value={hqChoice} onChange={(e) => setHqChoice(e.target.value)} style={{ minWidth: 160 }}>
-                  <option value="">Select HQ</option>
-                  {hqs.map((hq) => (
-                    <option key={hq.id} value={hq.id}>
-                      {hq.name}
-                    </option>
-                  ))}
-                  <option value="new">Add new HQ</option>
-                </select>
+                <HqPicker hqs={hqs} value={hqChoice} onChange={setHqChoice} disabled={busy} />
                 {hqChoice === "new" ? (
                   <input
                     value={newHqName}
@@ -690,6 +767,10 @@ export function BeatPage() {
 
             <div className="beat-layout">
               <div className="beat-side">
+                <div className="beat-side-head">
+                  <strong>Beats</strong>
+                  <span>{listedBeats.length}</span>
+                </div>
                 <div className="beat-rail">
                   {listedBeats.map((b) => (
                     <div
@@ -728,6 +809,7 @@ export function BeatPage() {
                   <div className="beat-panel-head">
                     <div>
                       <h2 style={{ margin: 0 }}>{selected.name}</h2>
+                      <p className="muted">{selected.members.length} shop{selected.members.length === 1 ? "" : "s"}</p>
                     </div>
                     <button className="btn green" type="button" onClick={openEdit}>
                       Edit
