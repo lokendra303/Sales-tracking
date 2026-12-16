@@ -97,7 +97,13 @@ export function MapPage() {
   }, [historyExec, historyFrom, historyTo]);
 
   const liveOn = Boolean(user?.liveLocationEnabled);
-  const visible = typeof exec === "number" ? people.filter((person) => person.userId === exec) : people;
+  const visible = (typeof exec === "number" ? people.filter((person) => person.userId === exec) : people)
+    .slice()
+    .sort((a, b) => {
+      const onMap = (row: FieldTeammate) => row.fieldStatus === "ACTIVE" && row.lastLat != null && row.lastLng != null;
+      const rank = (row: FieldTeammate) => (onMap(row) ? 0 : row.fieldStatus === "ACTIVE" ? 1 : 2);
+      return rank(a) - rank(b) || a.name.localeCompare(b.name);
+    });
   const pins = visible
     .filter((person) => person.lastLat != null && person.lastLng != null)
     .map((person) => ({
@@ -249,13 +255,11 @@ export function MapPage() {
                   {person.lastAccuracy != null ? ` · ±${Math.round(person.lastAccuracy)} m` : ""}
                 </div>
               </div>
-              <span className={person.liveStreaming ? "on" : person.fieldStatus === "ACTIVE" ? "muted" : "off"}>
-                {person.liveStreaming
+              <span className={person.fieldStatus === "ACTIVE" && person.lastLat != null ? "on" : person.fieldStatus === "ACTIVE" ? "muted" : "off"}>
+                {person.fieldStatus === "ACTIVE" && person.lastLat != null
                   ? "Live"
                   : person.fieldStatus === "ACTIVE"
-                    ? person.lastLat == null
-                      ? "No GPS"
-                      : "Last fix"
+                    ? "No GPS"
                     : liveOn
                       ? "Not live"
                       : "Live off"}

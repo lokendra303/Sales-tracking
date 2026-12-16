@@ -370,31 +370,35 @@ export async function teamLocations(tenantId: number, roles: RoleCode[]) {
     });
   }
 
-  const freshMs = Math.max(settings.intervalSeconds * 3, 15 * 60) * 1000;
-  return people.map((user) => {
-    const session = user.locationSessions[0];
-    const closed = session ? staleIds.includes(session.id) : false;
-    const active = Boolean(session && session.status === "ACTIVE" && !closed);
-    const lat = asNumber(session?.lastLat);
-    const lng = asNumber(session?.lastLng);
-    const seen = session?.lastSeenAt ?? null;
-    const fresh = seen != null && Date.now() - seen.getTime() <= freshMs;
-    const hasFix = active && settings.liveLocationEnabled && lat != null && lng != null;
-    return {
-      userId: user.id,
-      name: user.name,
-      phone: user.phone,
-      fieldStatus: closed ? "ENDED" : session ? session.status : "IDLE",
-      startedAt: session?.startedAt ?? null,
-      lastSeenAt: seen,
-      lastSeenAgeSeconds: ageSeconds(seen),
-      liveStreaming: hasFix && fresh,
-      lastLat: hasFix ? lat : null,
-      lastLng: hasFix ? lng : null,
-      lastAccuracy: hasFix ? asNumber(session?.lastAccuracy) : null,
-      durationMinutes: active && session ? durationMinutes(session.startedAt, null) : 0,
-    };
-  });
+  return people
+    .map((user) => {
+      const session = user.locationSessions[0];
+      const closed = session ? staleIds.includes(session.id) : false;
+      const active = Boolean(session && session.status === "ACTIVE" && !closed);
+      const lat = asNumber(session?.lastLat);
+      const lng = asNumber(session?.lastLng);
+      const seen = session?.lastSeenAt ?? null;
+      const hasFix = active && settings.liveLocationEnabled && lat != null && lng != null;
+      return {
+        userId: user.id,
+        name: user.name,
+        phone: user.phone,
+        fieldStatus: closed ? "ENDED" : session ? session.status : "IDLE",
+        startedAt: session?.startedAt ?? null,
+        lastSeenAt: seen,
+        lastSeenAgeSeconds: ageSeconds(seen),
+        liveStreaming: hasFix,
+        lastLat: hasFix ? lat : null,
+        lastLng: hasFix ? lng : null,
+        lastAccuracy: hasFix ? asNumber(session?.lastAccuracy) : null,
+        durationMinutes: active && session ? durationMinutes(session.startedAt, null) : 0,
+      };
+    })
+    .sort((a, b) => {
+      const rank = (row: { liveStreaming: boolean; fieldStatus: string }) =>
+        row.liveStreaming ? 0 : row.fieldStatus === "ACTIVE" ? 1 : 2;
+      return rank(a) - rank(b) || a.name.localeCompare(b.name);
+    });
 }
 
 export async function listActivity(tenantId: number, roles: RoleCode[], userId: number, from: string, to: string) {
