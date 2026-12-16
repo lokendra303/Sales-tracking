@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { api, apiBlob } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { useNavLabel } from "../lib/nav-labels";
 import { MapView } from "../components/MapView";
 import { mapsUrl } from "../lib/maps";
 import type { Visit } from "../lib/types";
@@ -9,6 +10,14 @@ import type { Visit } from "../lib/types";
 export function VisitDetailPage() {
   const { id } = useParams();
   const { accessToken } = useAuth();
+  const title = useNavLabel("visits");
+  const [searchParams] = useSearchParams();
+  const backQuery = ["from", "to", "userId", "status"]
+    .flatMap((key) => {
+      const value = searchParams.get(key);
+      return value ? [`${key}=${encodeURIComponent(value)}`] : [];
+    })
+    .join("&");
   const [visit, setVisit] = useState<Visit | null>(null);
   const [photo, setPhoto] = useState<string | null>(null);
   const [bill, setBill] = useState<string | null>(null);
@@ -108,7 +117,7 @@ export function VisitDetailPage() {
 
   return (
     <div className="page">
-      <Link to="/visits">← Visits</Link>
+      <Link to={backQuery ? `/visits?${backQuery}` : "/visits"}>← {title}</Link>
       <h1>{visit.name}</h1>
       <p className="muted">
         {visit.userName} · checked in {new Date(visit.checkedInAt).toLocaleString()}

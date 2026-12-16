@@ -40,6 +40,16 @@ function visitKind(visit: Visit): Exclude<StatusFilter, "all"> | "later" {
   return visit.outcome === "UNAVAILABLE" ? "missed" : "completed";
 }
 
+function listQuery(params: URLSearchParams) {
+  const next = new URLSearchParams();
+  for (const key of ["from", "to", "userId", "status"]) {
+    const value = params.get(key);
+    if (value) next.set(key, value);
+  }
+  const text = next.toString();
+  return text ? `?${text}` : "";
+}
+
 function stateLabel(visit: Visit) {
   if (visit.managerConfirmedAt) return "Confirmed";
   const kind = visitKind(visit);
@@ -155,7 +165,7 @@ export function VisitsPage() {
               <span className={visitKind(visit) === "missed" ? "off" : visitKind(visit) === "completed" ? "on" : "muted"}>
                 {stateLabel(visit)}
               </span>
-              <Link to={`/visits/${visit.id}`}>Open proof</Link>
+              <Link to={`/visits/${visit.id}${listQuery(searchParams)}`}>Open proof</Link>
             </div>
           </article>
         ))}
