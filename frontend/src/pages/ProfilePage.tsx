@@ -20,7 +20,6 @@ export function ProfilePage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [saving, setSaving] = useState(false);
-  const [showMore, setShowMore] = useState(false);
 
   useEffect(() => {
     setName(user?.name ?? "");
@@ -29,7 +28,6 @@ export function ProfilePage() {
     setDesignation(user?.designation ?? "");
     setCity(user?.city ?? "");
     setAddress(user?.address ?? "");
-    setShowMore(Boolean(user?.address));
   }, [user]);
 
   async function onSaveProfile(event: FormEvent) {
@@ -87,29 +85,33 @@ export function ProfilePage() {
     }
   }
 
-  return (
-    <div className="page">
-      <h1>Profile</h1>
-      <p className="muted">
-        {admin
-          ? "Admin sign-in needs email + mobile + password. Forgot password emails the address saved here."
-          : "Update your login mobile, email, and password. Forgot password uses this email."}
-      </p>
+  const initial = (user?.name ?? "P").trim().slice(0, 1).toUpperCase();
 
-      <article className="card person profile-hero">
-        <div className="brand">
-          <div className="logo">{user?.name.slice(0, 1)}</div>
-          <div>
-            <strong>{user?.name}</strong>
-            <div className="muted">
-              {roleLabel(user?.roles)} · {user?.tenant.name} · {accessLabel(user?.roles)}
-            </div>
+  return (
+    <div className="page profile-page">
+      <header className="card profile-hero">
+        <div className="profile-avatar" aria-hidden="true">{initial}</div>
+        <div>
+          <p className="kicker">Profile</p>
+          <h1>{user?.name}</h1>
+          <p className="muted">
+            {admin
+              ? "Admin sign-in uses email, mobile, and password. Forgot password emails the address saved here."
+              : "Forgot password emails the address saved here."}
+          </p>
+          <div className="profile-chips">
+            <span>{roleLabel(user?.roles)}</span>
+            <span>{user?.tenant.name}</span>
+            <span>{accessLabel(user?.roles)}</span>
           </div>
         </div>
-      </article>
+      </header>
+
+      {error ? <p className="error">{error}</p> : null}
+      {notice ? <p className="on profile-notice">{notice}</p> : null}
 
       <div className="profile-grid">
-        <form className="card form wide form-compact" onSubmit={onSaveProfile}>
+        <form className="card form wide form-compact profile-account" onSubmit={onSaveProfile}>
           <h2>Account details</h2>
           <div className="grid-3">
             <label>
@@ -117,7 +119,7 @@ export function ProfilePage() {
               <input value={name} onChange={(e) => setName(e.target.value)} required />
             </label>
             <label>
-              Mobile (login)
+              Mobile
               <input
                 value={phone}
                 onChange={(e) => setPhone(mobileDigits(e.target.value))}
@@ -126,27 +128,22 @@ export function ProfilePage() {
               />
             </label>
             <label>
-              Email (OTP)
-              <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+              Email
+              <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="For forgot password" />
             </label>
             <label>
               Designation
-              <input value={designation} onChange={(e) => setDesignation(e.target.value)} />
+              <input value={designation} onChange={(e) => setDesignation(e.target.value)} placeholder="Role title" />
             </label>
             <label>
               City
               <input value={city} onChange={(e) => setCity(e.target.value)} />
             </label>
-          </div>
-          <button type="button" className="link more-toggle" onClick={() => setShowMore((value) => !value)}>
-            {showMore ? "Hide address" : "Add address"}
-          </button>
-          {showMore ? (
-            <label>
+            <label className="profile-span">
               Address
-              <input value={address} onChange={(e) => setAddress(e.target.value)} />
+              <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Optional" />
             </label>
-          ) : null}
+          </div>
           <div className="actions">
             <button className="btn green" disabled={saving}>
               Save profile
@@ -154,23 +151,33 @@ export function ProfilePage() {
           </div>
         </form>
 
-        <form className="card form form-compact" onSubmit={onChangePassword}>
+        <form className="card form form-compact profile-password" onSubmit={onChangePassword}>
           <h2>Change password</h2>
-          <PasswordField value={oldPassword} onChange={setOldPassword} placeholder="Current password" required />
-          <PasswordField
-            value={newPassword}
-            onChange={setNewPassword}
-            placeholder="New password"
-            required
-            autoComplete="new-password"
-          />
-          <PasswordField
-            value={confirmPassword}
-            onChange={setConfirmPassword}
-            placeholder="Confirm new password"
-            required
-            autoComplete="new-password"
-          />
+          <p className="muted">Use at least 6 characters. The next login uses the new password.</p>
+          <label>
+            Current password
+            <PasswordField value={oldPassword} onChange={setOldPassword} placeholder="Current password" required />
+          </label>
+          <label>
+            New password
+            <PasswordField
+              value={newPassword}
+              onChange={setNewPassword}
+              placeholder="New password"
+              required
+              autoComplete="new-password"
+            />
+          </label>
+          <label>
+            Confirm password
+            <PasswordField
+              value={confirmPassword}
+              onChange={setConfirmPassword}
+              placeholder="Confirm new password"
+              required
+              autoComplete="new-password"
+            />
+          </label>
           <div className="actions">
             <button className="btn blue" disabled={saving}>
               Update password
@@ -178,9 +185,6 @@ export function ProfilePage() {
           </div>
         </form>
       </div>
-
-      {error ? <p className="error">{error}</p> : null}
-      {notice ? <p className="on">{notice}</p> : null}
 
       {accessToken && user && isManager(user.roles) && !admin ? (
         <DeskAccess token={accessToken} actorId={user.id} iAmOwner={Boolean(user.isOwner)} />
@@ -326,11 +330,51 @@ function DeskAccess({ token, actorId, iAmOwner }: { token: string; actorId: numb
   }
 
   return (
-    <form className="card form wide form-compact" onSubmit={onSubmit} style={{ marginTop: 16 }}>
-      <h2>Desk portal access</h2>
-      <p className="muted">
-        Add a person who can open this desk with their own mobile number and password. Salespeople stay on the Team page.
-      </p>
+    <form className="card form wide form-compact desk-access" onSubmit={onSubmit}>
+      <div className="profile-section-head">
+        <div>
+          <h2>Desk portal access</h2>
+          <p className="muted">People who can open this desk with their own mobile number. Salespeople stay on the Team page.</p>
+        </div>
+        <span>{deskPeople.length}</span>
+      </div>
+      <div className="table-scroll desk-people">
+        <table className="table">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Mobile</th>
+              <th>Password</th>
+              <th>Status</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {deskPeople.map((item) => (
+              <tr key={item.id} className={editingId === item.id ? "picked" : undefined}>
+                <td>
+                  <strong>{item.name}</strong>
+                  <div className="muted">{item.isOwner ? "Main manager" : item.designation || roleLabel(item.roles)}</div>
+                </td>
+                <td>{item.phone}</td>
+                <td>{item.loginPassword || "—"}</td>
+                <td className={item.status === "ACTIVE" ? "on" : "off"}>{item.status === "ACTIVE" ? "Active" : "Off"}</td>
+                <td>
+                  <button type="button" className="link" onClick={() => startEdit(item)}>
+                    Edit
+                  </button>
+                </td>
+              </tr>
+            ))}
+            {!deskPeople.length ? (
+              <tr>
+                <td colSpan={5} className="muted">No desk logins yet.</td>
+              </tr>
+            ) : null}
+          </tbody>
+        </table>
+      </div>
+      <h3>{editingId ? "Edit desk login" : "Add a desk login"}</h3>
       <div className="grid-3">
         <label>
           Full name *
@@ -404,38 +448,7 @@ function DeskAccess({ token, actorId, iAmOwner }: { token: string; actorId: numb
         ) : null}
       </div>
       {error ? <p className="error">{error}</p> : null}
-      {issued ? <p className="on">{issued}</p> : null}
-      <div className="table-scroll">
-        <table className="table">
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Mobile</th>
-              <th>Password</th>
-              <th>Status</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            {deskPeople.map((item) => (
-              <tr key={item.id}>
-                <td>
-                  <strong>{item.name}</strong>
-                  <div className="muted">{item.isOwner ? "Main manager" : item.designation || roleLabel(item.roles)}</div>
-                </td>
-                <td>{item.phone}</td>
-                <td>{item.loginPassword || "—"}</td>
-                <td className={item.status === "ACTIVE" ? "on" : "off"}>{item.status === "ACTIVE" ? "Active" : "Off"}</td>
-                <td>
-                  <button type="button" className="link" onClick={() => startEdit(item)}>
-                    Edit
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      {issued ? <p className="on profile-notice">{issued}</p> : null}
     </form>
   );
 }

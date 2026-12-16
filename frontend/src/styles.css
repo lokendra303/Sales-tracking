@@ -105,13 +105,84 @@ a.card:hover { color: inherit; }
 .form { display: grid; gap: 12px; width: min(420px, 92vw); }
 .form.wide { width: 100%; max-width: none; }
 .form label { display: grid; gap: 6px; font-size: 13px; font-weight: 700; }
+.profile-page { display: grid; gap: 14px; align-content: start; }
+.profile-hero {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 0;
+  padding: 18px 20px;
+}
+.profile-avatar {
+  width: 64px;
+  height: 64px;
+  border-radius: 18px;
+  background: var(--teal);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  font-family: Fraunces, Georgia, serif;
+  font-size: 28px;
+  font-weight: 650;
+  flex: none;
+}
+.profile-hero h1 { margin: 0; font-size: 30px; }
+.profile-hero .kicker {
+  margin: 0 0 2px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+.profile-hero .muted { margin: 4px 0 0; }
+.profile-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.profile-chips span {
+  background: #f3eee4;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--ink);
+}
+.profile-notice { margin: 0; }
 .profile-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(280px, 0.8fr);
-  gap: 16px;
-  align-items: start;
+  grid-template-columns: minmax(0, 1.45fr) minmax(280px, 0.7fr);
+  gap: 14px;
+  align-items: stretch;
 }
-.profile-hero { margin-bottom: 16px; }
+.profile-grid > form { margin: 0; }
+.profile-grid h2,
+.desk-access h2,
+.desk-access h3 { margin: 0; }
+.desk-access h3 { font-size: 18px; margin-top: 4px; }
+.profile-account.form-compact .grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.profile-password { display: flex; flex-direction: column; }
+.profile-password .actions { margin-top: auto; }
+.profile-span { grid-column: 1 / -1; }
+.profile-section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+.profile-section-head p { margin: 4px 0 0; max-width: 640px; }
+.profile-section-head > span {
+  min-width: 28px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--teal);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+}
+.desk-access { margin: 0; }
+.desk-people { margin-top: 4px; }
+.desk-people tr.picked td { background: #e7f4f7; }
 .account-kind {
   border: 1px solid var(--line, #e2e8f0);
   border-radius: 12px;
