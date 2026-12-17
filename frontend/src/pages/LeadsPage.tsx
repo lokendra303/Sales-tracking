@@ -60,6 +60,21 @@ function execFromQuery(raw: string | null): ExecValue {
   return id > 0 ? id : "all";
 }
 
+function leadState(lead: Lead): { label: string; tone: string } {
+  if (lead.approvalStatus === "PENDING") return { label: "Needs approval", tone: "working" };
+  if (lead.approvalStatus === "REJECTED") return { label: "Rejected", tone: "left" };
+  const raw = lead.status || "NEW";
+  const label = raw
+    .toLowerCase()
+    .split("_")
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
+  if (raw === "WON") return { label, tone: "done" };
+  if (raw === "LOST") return { label, tone: "left" };
+  if (raw === "NEW") return { label, tone: "" };
+  return { label, tone: "assigned" };
+}
+
 export function LeadsPage({ fieldNew = false }: { fieldNew?: boolean }) {
   const { accessToken } = useAuth();
   const leadsTitle = useNavLabel("leads");
@@ -502,56 +517,77 @@ export function LeadsPage({ fieldNew = false }: { fieldNew?: boolean }) {
     }
   }
 
+  const allPicked = leads.length > 0 && leads.every((lead) => picked.includes(lead.id));
+
   return (
-    <div className="page">
-      {fieldNew ? <p className="kicker">From the phone app</p> : null}
-      <h1>{fieldNew ? newTitle : leadsTitle}</h1>
-      <p className="muted">
-        {fieldNew
-          ? `${leads.length} lead${leads.length === 1 ? "" : "s"} added by salespeople on the phone — every one of them shows here, with or without a beat.`
-          : `${leads.length} lead${leads.length === 1 ? "" : "s"}. Import the Excel, choose the headquarters, and the beats are created there with their shops.`}
-      </p>
-      <ExecFilter
-        people={people}
-        value={exec}
-        onChange={setExec}
-        includeUnassigned={!fieldNew}
-        allLabel={fieldNew ? "All salespeople" : "All executives"}
-      />
-      <div className="toolbar">
-        <input className="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or phone" />
-        {!fieldNew ? (
-          <>
-            <button className="btn green" type="button" onClick={() => setAdding((open) => !open)}>
-              {adding ? "Close form" : "Add lead"}
-            </button>
-            <button
-              className="btn blue"
-              type="button"
-              onClick={() => {
-                const nextParams = new URLSearchParams(searchParams);
-                if (pendingOnly) nextParams.delete("approval");
-                else nextParams.set("approval", "pending");
-                setSearchParams(nextParams, { replace: true });
-              }}
-            >
-              {pendingOnly ? "Show all leads" : "Needs approval"}
-            </button>
-            <label className="btn blue file">
-              {busy ? "Working…" : "Import Excel"}
-              <input
-                type="file"
-                accept=".xlsx,.xls,.csv"
-                hidden
-                disabled={busy}
-                onChange={(event) => {
-                  onImport(event.target.files?.[0]);
-                  event.target.value = "";
+    <div className="page leads-page">
+      <div className="leads-bar">
+        <div className="leads-title-block">
+          {fieldNew ? <p className="kicker">From the phone app</p> : null}
+          <div className="leads-title">
+            <h1>{fieldNew ? newTitle : leadsTitle}</h1>
+            <span className="lead-count">{leads.length}</span>
+          </div>
+          <p className="muted">
+            {fieldNew
+              ? "Shops salespeople added on the phone, with or without a beat."
+              : "Import a sheet or add a shop, then assign it to someone on the team."}
+          </p>
+        </div>
+        <div className="toolbar leads-tools">
+          <label className="check-row">
+            <input
+              type="checkbox"
+              checked={allPicked}
+              onChange={(event) => setPicked(event.target.checked ? leads.map((lead) => lead.id) : [])}
+              disabled={!leads.length}
+            />
+            <span>{picked.length ? `${picked.length} selected` : "Select all"}</span>
+          </label>
+          <ExecFilter
+            people={people}
+            value={exec}
+            onChange={setExec}
+            includeUnassigned={!fieldNew}
+            allLabel={fieldNew ? "All salespeople" : "All executives"}
+          />
+          <input className="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or phone" />
+          <button className="btn red" type="button" disabled={busy || !picked.length} onClick={() => deletePicked()}>
+            {picked.length ? `Delete ${picked.length}` : "Delete"}
+          </button>
+          {!fieldNew ? (
+            <>
+              <button className="btn green" type="button" onClick={() => setAdding((open) => !open)}>
+                {adding ? "Close form" : "Add lead"}
+              </button>
+              <button
+                className="btn blue"
+                type="button"
+                onClick={() => {
+                  const nextParams = new URLSearchParams(searchParams);
+                  if (pendingOnly) nextParams.delete("approval");
+                  else nextParams.set("approval", "pending");
+                  setSearchParams(nextParams, { replace: true });
                 }}
-              />
-            </label>
-          </>
-        ) : null}
+              >
+                {pendingOnly ? "Show all leads" : "Needs approval"}
+              </button>
+              <label className="btn blue file">
+                {busy ? "Working…" : "Import Excel"}
+                <input
+                  type="file"
+                  accept=".xlsx,.xls,.csv"
+                  hidden
+                  disabled={busy}
+                  onChange={(event) => {
+                    onImport(event.target.files?.[0]);
+                    event.target.value = "";
+                  }}
+                />
+              </label>
+            </>
+          ) : null}
+        </div>
       </div>
       {notice ? <p className="muted">{notice}</p> : null}
       {error ? <p className="error">{error}</p> : null}
@@ -806,81 +842,106 @@ export function LeadsPage({ fieldNew = false }: { fieldNew?: boolean }) {
         </section>
       ) : null}
 
-      <div className="toolbar">
-        <label className="check-row" style={{ margin: 0 }}>
-          <input
-            type="checkbox"
-            checked={leads.length > 0 && leads.every((lead) => picked.includes(lead.id))}
-            onChange={(event) => setPicked(event.target.checked ? leads.map((lead) => lead.id) : [])}
-            disabled={!leads.length}
-          />
-          <span>Select all</span>
-        </label>
-        <button className="btn red" type="button" disabled={busy || !picked.length} onClick={() => deletePicked()}>
-          {picked.length ? `Delete selected (${picked.length})` : "Delete selected"}
-        </button>
-      </div>
-      <div className="list">
+      <div className="lead-board">
+        <div className="lead-head">
+          <span />
+          <span>Shop</span>
+          <span>Beat</span>
+          <span>Place</span>
+          <span>Status</span>
+          <span>Assigned</span>
+          <span />
+        </div>
         {leads.map((lead) => {
           const place = [lead.address, lead.city].filter(Boolean).join(", ");
           const placeLine = place || (lead.mapsLink ? "Map link saved" : "No address");
           const hasPin = lead.latitude != null && lead.longitude != null;
-          const beatLine =
-            lead.beats?.length
-              ? lead.beats.map((b) => `${b.name}${b.hq ? ` · HQ ${b.hq}` : ""}`).join(" · ")
-              : "No beat";
+          const state = leadState(lead);
+          const addedOn = lead.createdAt
+            ? new Date(lead.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short" })
+            : "";
+          const mapHref =
+            (lead.latitude == null && lead.mapsLink
+              ? lead.mapsLink
+              : mapsUrl({
+                  latitude: lead.latitude,
+                  longitude: lead.longitude,
+                  address: lead.address,
+                  city: lead.city,
+                  name: lead.name,
+                  mode: "dir",
+                })) ?? undefined;
           return (
-            <article key={lead.id} className="card person">
-              <div>
-                <label className="check-row" style={{ margin: 0 }}>
-                  <input
-                    type="checkbox"
-                    checked={picked.includes(lead.id)}
-                    onChange={(event) =>
-                      setPicked((current) =>
-                        event.target.checked ? [...current, lead.id] : current.filter((id) => id !== lead.id),
-                      )
-                    }
-                    aria-label={`Select ${lead.name}`}
-                  />
-                  <span>
-                    <strong>
-                      <Link to={`/leads/${lead.id}`}>{lead.name}</Link>
-                    </strong>
-                    {fieldNew ? (
-                      <div>
-                        Added by <strong>{lead.createdByName || "unknown"}</strong>
-                      </div>
-                    ) : null}
-                    <div className="muted">{beatLine}</div>
-                    <div className="muted">
-                      {lead.phone ? `${lead.phone} · ` : ""}
-                      {placeLine}
-                      {place && lead.mapsLink ? " · Map link" : ""}
-                      {fieldNew
-                        ? ` · Assigned to ${lead.assigneeName || "nobody"}`
-                        : ` · ${lead.assigneeName || "Unassigned"}`}
-                      {!fieldNew && lead.createdByName ? ` · Added by ${lead.createdByName}` : ""}
-                      {hasPin ? " · Map pin" : ""}
-                      {fieldNew && lead.contactPerson ? ` · Contact ${lead.contactPerson}` : ""}
-                      {fieldNew && lead.businessType ? ` · ${lead.businessType}` : ""}
-                      {fieldNew && lead.temperature ? ` · ${lead.temperature}` : ""}
-                      {fieldNew && lead.createdAt
-                        ? ` · ${new Date(lead.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}`
-                        : ""}
-                    </div>
-                    {fieldNew && lead.notes ? <div className="muted">Notes: {lead.notes}</div> : null}
-                  </span>
-                </label>
+            <article key={lead.id} className={picked.includes(lead.id) ? "lead-row on" : "lead-row"}>
+              <input
+                type="checkbox"
+                checked={picked.includes(lead.id)}
+                onChange={(event) =>
+                  setPicked((current) =>
+                    event.target.checked ? [...current, lead.id] : current.filter((id) => id !== lead.id),
+                  )
+                }
+                aria-label={`Select ${lead.name}`}
+              />
+              <div className="lead-shop">
+                <Link to={`/leads/${lead.id}`}>{lead.name}</Link>
+                {lead.phone || (fieldNew && lead.contactPerson) ? (
+                  <div className="muted">
+                    {lead.phone}
+                    {fieldNew && lead.contactPerson ? `${lead.phone ? " · " : ""}Contact ${lead.contactPerson}` : ""}
+                  </div>
+                ) : null}
+                {fieldNew ? (
+                  <div>
+                    Added by <strong>{lead.createdByName || "unknown"}</strong>
+                    {lead.businessType ? <span className="muted"> · {lead.businessType}</span> : null}
+                    {lead.temperature ? <span className="muted"> · {lead.temperature}</span> : null}
+                    {addedOn ? <span className="muted"> · {addedOn}</span> : null}
+                  </div>
+                ) : lead.createdByName ? (
+                  <div className="muted">Added by {lead.createdByName}</div>
+                ) : null}
               </div>
-              <div className="right">
-                <span className="muted">
-                  {lead.approvalStatus === "PENDING"
-                    ? "Needs approval"
-                    : lead.approvalStatus === "REJECTED"
-                      ? "Rejected"
-                      : lead.status}
-                </span>
+              <div className="lead-beat">
+                {lead.beats?.length ? (
+                  lead.beats.map((beat) => (
+                    <div key={beat.id}>
+                      {beat.name}
+                      {beat.hq ? <span className="muted"> · HQ {beat.hq}</span> : null}
+                    </div>
+                  ))
+                ) : (
+                  <span className="muted">No beat</span>
+                )}
+              </div>
+              <div className="lead-place">
+                <div>{placeLine}</div>
+                {place && lead.mapsLink ? <div className="muted">Map link saved</div> : null}
+                {hasPin ? <span className="pill">Map pin</span> : null}
+                {fieldNew && lead.notes ? <div className="lead-notes">Notes: {lead.notes}</div> : null}
+              </div>
+              <span className={state.tone ? `pill ${state.tone}` : "pill"}>{state.label}</span>
+              <select
+                value={lead.assigneeId ?? ""}
+                onChange={(event) => {
+                  const raw = event.target.value;
+                  if (raw === "") {
+                    if (lead.assigneeId) assign(lead.id, null);
+                    return;
+                  }
+                  const userId = Number(raw);
+                  if (userId && userId !== lead.assigneeId) assign(lead.id, userId);
+                }}
+                aria-label={`Assign ${lead.name}`}
+              >
+                <option value="">{lead.assigneeId ? "Unassign (also removes from their beats)" : "Assign executive"}</option>
+                {people.map((person) => (
+                  <option key={person.id} value={person.id}>
+                    {person.name}
+                  </option>
+                ))}
+              </select>
+              <div className="lead-actions">
                 {lead.approvalStatus === "PENDING" ? (
                   <>
                     <button className="btn green" type="button" onClick={() => decide(lead.id, "APPROVED")}>
@@ -891,48 +952,11 @@ export function LeadsPage({ fieldNew = false }: { fieldNew?: boolean }) {
                     </button>
                   </>
                 ) : null}
-                <select
-                  value={lead.assigneeId ?? ""}
-                  onChange={(event) => {
-                    const raw = event.target.value;
-                    if (raw === "") {
-                      if (lead.assigneeId) assign(lead.id, null);
-                      return;
-                    }
-                    const userId = Number(raw);
-                    if (userId && userId !== lead.assigneeId) assign(lead.id, userId);
-                  }}
-                  aria-label={`Assign ${lead.name}`}
-                >
-                  <option value="">
-                    {lead.assigneeId ? "Unassign (also removes from their beats)" : "Assign executive"}
-                  </option>
-                  {people.map((person) => (
-                    <option key={person.id} value={person.id}>
-                      {person.name}
-                    </option>
-                  ))}
-                </select>
                 <Link className="btn blue" to={`/leads/${lead.id}`}>
                   Edit
                 </Link>
-                {hasPin || place || lead.mapsLink ? (
-                  <a
-                    href={
-                      (lead.latitude == null && lead.mapsLink
-                        ? lead.mapsLink
-                        : mapsUrl({
-                            latitude: lead.latitude,
-                            longitude: lead.longitude,
-                            address: lead.address,
-                            city: lead.city,
-                            name: lead.name,
-                            mode: "dir",
-                          })) ?? undefined
-                    }
-                    target="_blank"
-                    rel="noreferrer"
-                  >
+                {mapHref && (hasPin || place || lead.mapsLink) ? (
+                  <a href={mapHref} target="_blank" rel="noreferrer">
                     Follow map
                   </a>
                 ) : null}
@@ -941,7 +965,7 @@ export function LeadsPage({ fieldNew = false }: { fieldNew?: boolean }) {
           );
         })}
         {!leads.length ? (
-          <p className="muted">
+          <p className="muted empty-row">
             {fieldNew
               ? exec === "all"
                 ? "No salesperson-added leads yet. When a field person adds a shop on the phone, it shows up here."
