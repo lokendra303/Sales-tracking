@@ -5,6 +5,7 @@ import BeatsScreen from "@/app/beats";
 import { Badge, Button, Card, Chip, EmptyState, Screen, ScreenHeader } from "@/components/ui";
 import { VisitHistory } from "@/components/visit-history";
 import { useAuth } from "@/lib/auth";
+import { useField } from "@/lib/field";
 import {
   api,
   type BeatStop,
@@ -16,6 +17,7 @@ import {
 import { readLocalVisits, type LocalVisit } from "@/lib/local-visits";
 import { useOffline } from "@/lib/offline";
 import { isoDay, openCall, openNavigate, openWhatsApp } from "@/lib/format";
+import { persistGet } from "@/lib/persist";
 import { isManager } from "@/lib/roles";
 import { colors, typo } from "@/lib/theme";
 
@@ -28,7 +30,7 @@ function stopBadge(stop: BeatStop, sending: boolean) {
   if (stop.visitStatus === "IN_PROGRESS") return { label: "In progress", tone: "blue" as const };
   if (stop.visitStatus === "COMPLETED") {
     if (stop.visitOutcome === "LATER") return { label: "Do later", tone: "amber" as const };
-    if (stop.visitOutcome === "UNAVAILABLE") return { label: "Missed", tone: "amber" as const };
+    if (stop.visitOutcome === "UNAVAILABLE") return { label: "Not there", tone: "amber" as const };
     return { label: "Done", tone: "green" as const };
   }
   return { label: "Pending", tone: "slate" as const };
@@ -247,6 +249,51 @@ function StopOnlyCard({
   );
 }
 
+function BeatStops({
+  stops,
+  beat,
+  shopLeads,
+  drafts,
+  sendingVisit,
+}: {
+  stops: BeatStop[];
+  beat: BeatToday;
+  shopLeads: Lead[];
+  drafts: LocalVisit[];
+  sendingVisit: (visitId: number | null) => boolean;
+}) {
+  return (
+    <>
+      {stops.map((stop) => {
+        const lead = stop.leadId ? shopLeads.find((item) => item.id === stop.leadId) ?? null : null;
+        if (lead) {
+          return (
+            <LeadStop
+              key={`stop-${stop.id ?? stop.leadId}-${stop.sequence}`}
+              lead={lead}
+              stop={stop}
+              beat={beat}
+              drafts={drafts}
+              sending={sendingVisit(stop.visitId)}
+              canStart
+            />
+          );
+        }
+        return (
+          <StopOnlyCard
+            key={`stop-${stop.id ?? stop.customerId}-${stop.sequence}`}
+            stop={stop}
+            beat={beat}
+            drafts={drafts}
+            sending={sendingVisit(stop.visitId)}
+            canStart
+          />
+        );
+      })}
+    </>
+  );
+}
+
 function UpcomingCard({ day }: { day: UpcomingBeatDay }) {
   return (
     <Card style={styles.upcomingCard}>
@@ -267,6 +314,7 @@ function UpcomingCard({ day }: { day: UpcomingBeatDay }) {
 
 export default function VisitsScreen() {
   const { accessToken, user } = useAuth();
+  const field = useField();
   const manager = isManager(user?.roles);
   const offline = useOffline();
   const [beat, setBeat] = useState<BeatToday | null>(null);
@@ -275,7 +323,7 @@ export default function VisitsScreen() {
   const [drafts, setDrafts] = useState<LocalVisit[]>([]);
   const [loading, setLoading] = useState(true);
   const [upcomingLoading, setUpcomingLoading] = useState(false);
-  const [tab, setTab] = useState<"today" | "upcoming" | "history">("today");
+  const [tab, setTab] = useState<"today" | "later" | "done" | "upcoming" | "history">("today");
 
   const load = useCallback(() => {
     if (!accessToken || manager) return;
@@ -306,6 +354,24 @@ export default function VisitsScreen() {
   );
 
   useEffect(() => {
+    if (!accessToken || manager) return;
+    persistGet("cache:/beat/today")
+      .then((raw) => {
+        if (!raw) return;
+        setBeat((current) => current ?? (JSON.parse(raw) as BeatToday));
+        setLoading(false);
+      })
+      .catch(() => undefined);
+    persistGet("cache:/leads?filter=all")
+      .then((raw) => {
+        if (!raw) return;
+        const data = JSON.parse(raw) as { leads?: Lead[] };
+        if (data.leads?.length) setShopLeads((current) => (current.length ? current : data.leads!));
+      })
+      .catch(() => undefined);
+  }, [accessToken, manager]);
+
+  useEffect(() => {
     load();
   }, [offline.pending, load]);
 
@@ -317,28 +383,60 @@ export default function VisitsScreen() {
     visitId != null && offline.jobs.some((job) => job.kind === "visit-complete" && job.path === `/visits/${visitId}/complete`);
 
   const coverage = useMemo(() => {
-    if (!beat) return { visited: 0, total: 0, missed: 0 };
-    const total = beat.beatSize ?? beat.stops.length;
-    const visited = beat.visitedOnBeat ?? beat.completedToday;
-    const missed = beat.missedOnBeat ?? Math.max(0, total - visited);
-    return { visited, total, missed };
+    const rows = beat?.stops ?? [];
+    let done = 0;
+    let notThere = 0;
+    let later = 0;
+    let open = 0;
+    for (const stop of rows) {
+      if (stop.visitOutcome === "LATER") later += 1;
+      else if (stop.visitStatus === "COMPLETED" && stop.visitOutcome === "UNAVAILABLE") notThere += 1;
+      else if (stop.visitStatus === "COMPLETED") done += 1;
+      else if (stop.visitStatus !== "IN_PROGRESS") open += 1;
+    }
+    return { done, notThere, later, open, total: rows.length };
+  }, [beat]);
+
+  const buckets = useMemo(() => {
+    const rows = beat?.stops ?? [];
+    const later = rows.filter((stop) => stop.visitOutcome === "LATER");
+    const missed = rows.filter((stop) => stop.visitStatus === "COMPLETED" && stop.visitOutcome === "UNAVAILABLE");
+    const done = rows.filter(
+      (stop) => stop.visitStatus === "COMPLETED" && stop.visitOutcome !== "LATER" && stop.visitOutcome !== "UNAVAILABLE",
+    );
+    const progress = rows.filter((stop) => stop.visitStatus === "IN_PROGRESS");
+    const pending = rows.filter(
+      (stop) => stop.visitOutcome !== "LATER" && stop.visitStatus !== "COMPLETED" && stop.visitStatus !== "IN_PROGRESS",
+    );
+    const extraProgress = progress.filter((stop) => stop.visitId !== beat?.activeVisit?.id);
+    return { later, missed, done, progress, pending, extraProgress };
   }, [beat]);
 
   const header =
     tab === "today"
       ? {
           title: "Today’s beats",
-          subtitle: "Start visit, or tap Update pin to change the shop location.",
+          subtitle: "Pending shops and the visit in progress.",
         }
-      : tab === "upcoming"
+      : tab === "later"
         ? {
-            title: "Upcoming beats",
-            subtitle: "Future plans. Start visit opens on the day.",
+            title: "Do later",
+            subtitle: "Shops you left for later. Start the visit again when you go back.",
           }
-        : {
-            title: "Visit history",
-            subtitle: "Past visits and place-photo proof",
-          };
+        : tab === "done"
+          ? {
+              title: "Completed",
+              subtitle: "Finished visits and shops where the customer was not there.",
+            }
+          : tab === "upcoming"
+            ? {
+                title: "Upcoming beats",
+                subtitle: "Future plans. Start visit opens on the day.",
+              }
+            : {
+                title: "Visit history",
+                subtitle: "Past visits and place-photo proof",
+              };
 
   if (manager) {
     return <BeatsScreen embedded />;
@@ -348,6 +446,16 @@ export default function VisitsScreen() {
     <Screen header={<ScreenHeader title={header.title} subtitle={header.subtitle} />}>
       <View style={styles.tabs}>
         <Chip label="Today’s beats" on={tab === "today"} onPress={() => setTab("today")} />
+        <Chip
+          label={buckets.later.length ? `Do later · ${buckets.later.length}` : "Do later"}
+          on={tab === "later"}
+          onPress={() => setTab("later")}
+        />
+        <Chip
+          label={buckets.done.length + buckets.missed.length ? `Completed · ${buckets.done.length + buckets.missed.length}` : "Completed"}
+          on={tab === "done"}
+          onPress={() => setTab("done")}
+        />
         <Chip label="Upcoming" on={tab === "upcoming"} onPress={() => setTab("upcoming")} />
         <Chip label="History" on={tab === "history"} onPress={() => setTab("history")} />
       </View>
@@ -369,22 +477,24 @@ export default function VisitsScreen() {
         )
       ) : null}
 
-      {tab === "today" ? (
+      {tab === "today" || tab === "later" || tab === "done" ? (
         <>
-          {drafts.map((draft) => (
-            <Pressable
-              key={draft.localId}
-              style={styles.active}
-              onPress={() => router.push({ pathname: "/visit/draft", params: { id: draft.localId } } as unknown as Href)}
-            >
-              <Badge label="Saved on phone" tone="amber" />
-              <Text style={styles.name}>{draft.name}</Text>
-              <Text style={typo.muted}>
-                {draft.photoUri ? "Live photo and GPS saved" : "GPS saved · take the live photo"}
-                {" · sends when the network is back"}
-              </Text>
-            </Pressable>
-          ))}
+          {tab === "today"
+            ? drafts.map((draft) => (
+                <Pressable
+                  key={draft.localId}
+                  style={styles.active}
+                  onPress={() => router.push({ pathname: "/visit/draft", params: { id: draft.localId } } as unknown as Href)}
+                >
+                  <Badge label="Saved on phone" tone="amber" />
+                  <Text style={styles.name}>{draft.name}</Text>
+                  <Text style={typo.muted}>
+                    {draft.photoUri ? "Live photo and GPS saved" : "GPS saved · take the live photo"}
+                    {" · sends when the network is back"}
+                  </Text>
+                </Pressable>
+              ))
+            : null}
           {loading && !beat ? (
             <ActivityIndicator color={colors.blue} />
           ) : !beat ? (
@@ -399,8 +509,11 @@ export default function VisitsScreen() {
                   </View>
                   <Text style={styles.groupMeta}>
                     {beat.territory?.trim() ? `HQ · ${beat.territory.trim()}` : "No HQ"}
-                    {" · "}
-                    {coverage.visited} visited · {coverage.missed} pending
+                    {tab === "today"
+                      ? ` · ${buckets.pending.length} pending${buckets.progress.length ? ` · ${buckets.progress.length} in progress` : ""}`
+                      : tab === "later"
+                        ? ` · ${buckets.later.length} do later`
+                        : ` · ${buckets.done.length} finished${buckets.missed.length ? ` · ${buckets.missed.length} customer not there` : ""}`}
                   </Text>
                 </Card>
               ) : (
@@ -412,7 +525,7 @@ export default function VisitsScreen() {
                 </Card>
               )}
 
-              {beat.activeVisit ? (
+              {tab === "today" && beat.activeVisit ? (
                 <Pressable style={styles.active} onPress={() => router.push(`/visit/${beat.activeVisit!.id}`)}>
                   <Badge label="In progress" tone="green" />
                   <Text style={styles.name}>{beat.activeVisit.name}</Text>
@@ -420,59 +533,107 @@ export default function VisitsScreen() {
                 </Pressable>
               ) : null}
 
-              {beat.stops.length ? (
-                <View style={styles.group}>
-                  {(["later", "open", "done"] as const).map((group) => {
-                    const stops = beat.stops.filter((stop) => {
-                      if (stop.visitOutcome === "LATER") return group === "later";
-                      if (stop.visitStatus === "COMPLETED") return group === "done";
-                      return group === "open";
-                    });
-                    if (!stops.length) return null;
-                    const showHead = beat.stops.some((stop) => stop.visitOutcome === "LATER");
-                    return (
-                      <View key={group} style={styles.group}>
-                        {showHead ? (
-                          <Text style={styles.sectionLabel}>
-                            {group === "later"
-                              ? `Do later · ${stops.length}`
-                              : group === "open"
-                                ? `Still to visit · ${stops.length}`
-                                : `Finished · ${stops.length}`}
-                          </Text>
-                        ) : null}
-                        {stops.map((stop) => {
-                          const lead = stop.leadId ? shopLeads.find((item) => item.id === stop.leadId) ?? null : null;
-                          if (lead) {
-                            return (
-                              <LeadStop
-                                key={`stop-${stop.id ?? stop.leadId}-${stop.sequence}`}
-                                lead={lead}
-                                stop={stop}
-                                beat={beat}
-                                drafts={drafts}
-                                sending={sendingVisit(stop.visitId)}
-                                canStart
-                              />
-                            );
-                          }
-                          return (
-                            <StopOnlyCard
-                              key={`stop-${stop.id ?? stop.customerId}-${stop.sequence}`}
-                              stop={stop}
-                              beat={beat}
-                              drafts={drafts}
-                              sending={sendingVisit(stop.visitId)}
-                              canStart
-                            />
-                          );
-                        })}
+              {tab === "today" ? (
+                !beat.stops.length && beat.beatName ? (
+                  <EmptyState icon="location-outline" text="Today’s beat has no shops yet." />
+                ) : (
+                  <>
+                    {buckets.extraProgress.length ? (
+                      <View style={styles.group}>
+                        <Text style={styles.sectionLabel}>In progress · {buckets.extraProgress.length}</Text>
+                        <BeatStops
+                          stops={buckets.extraProgress}
+                          beat={beat}
+                          shopLeads={shopLeads}
+                          drafts={drafts}
+                          sendingVisit={sendingVisit}
+                        />
                       </View>
-                    );
-                  })}
-                </View>
-              ) : beat.beatName ? (
-                <EmptyState icon="location-outline" text="Today’s beat has no shops yet." />
+                    ) : null}
+                    {buckets.pending.length ? (
+                      <View style={styles.group}>
+                        <Text style={styles.sectionLabel}>Pending · {buckets.pending.length}</Text>
+                        <BeatStops
+                          stops={buckets.pending}
+                          beat={beat}
+                          shopLeads={shopLeads}
+                          drafts={drafts}
+                          sendingVisit={sendingVisit}
+                        />
+                      </View>
+                    ) : beat.stops.length && !beat.activeVisit && !buckets.progress.length ? (
+                      <EmptyState
+                        icon="checkmark-circle-outline"
+                        text="No pending visits. Do later and completed shops are on their own tabs."
+                      />
+                    ) : null}
+                  </>
+                )
+              ) : null}
+
+              {tab === "later" ? (
+                buckets.later.length ? (
+                  <View style={styles.group}>
+                    <Text style={styles.sectionLabel}>Do later · {buckets.later.length}</Text>
+                    <BeatStops
+                      stops={buckets.later}
+                      beat={beat}
+                      shopLeads={shopLeads}
+                      drafts={drafts}
+                      sendingVisit={sendingVisit}
+                    />
+                  </View>
+                ) : (
+                  <EmptyState icon="time-outline" text="No shops marked do later." />
+                )
+              ) : null}
+
+              {tab === "done" ? (
+                buckets.done.length || buckets.missed.length ? (
+                  <View style={styles.group}>
+                    {buckets.done.length ? (
+                      <View style={styles.group}>
+                        <Text style={styles.sectionLabel}>Finished · {buckets.done.length}</Text>
+                        <BeatStops
+                          stops={buckets.done}
+                          beat={beat}
+                          shopLeads={shopLeads}
+                          drafts={drafts}
+                          sendingVisit={sendingVisit}
+                        />
+                      </View>
+                    ) : null}
+                    {buckets.missed.length ? (
+                      <View style={styles.group}>
+                        <Text style={styles.sectionLabel}>Customer not there · {buckets.missed.length}</Text>
+                        <BeatStops
+                          stops={buckets.missed}
+                          beat={beat}
+                          shopLeads={shopLeads}
+                          drafts={drafts}
+                          sendingVisit={sendingVisit}
+                        />
+                      </View>
+                    ) : null}
+                  </View>
+                ) : (
+                  <EmptyState icon="checkmark-circle-outline" text="No completed visits today." />
+                )
+              ) : null}
+
+              {tab === "today" && field.session?.status === "ACTIVE" ? (
+                <Card style={styles.todayCard}>
+                  <Text style={styles.groupTitle}>End the day</Text>
+                  <Text style={styles.leadMeta}>
+                    {coverage.open
+                      ? `${coverage.open} shop${coverage.open === 1 ? "" : "s"} still pending stay on this beat.`
+                      : "No pending shops left on this beat."}{" "}
+                    {coverage.later ? `${coverage.later} marked do later.` : ""}{" "}
+                    {coverage.notThere ? `${coverage.notThere} marked customer not there.` : ""} End field work closes the
+                    day clock.
+                  </Text>
+                  <Button title="End field work" tone="red" onPress={() => field.end()} />
+                </Card>
               ) : null}
             </>
           )}

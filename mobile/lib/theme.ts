@@ -39,11 +39,11 @@ export const radius = {
 };
 
 export const typo = {
-  title: { fontSize: 26, fontWeight: "800" as const, color: colors.text, letterSpacing: -0.4 },
-  heading: { fontSize: 17, fontWeight: "800" as const, color: colors.text, letterSpacing: -0.2 },
-  body: { fontSize: 15, fontWeight: "500" as const, color: colors.text, lineHeight: 22, letterSpacing: 0.1 },
-  muted: { fontSize: 13, fontWeight: "500" as const, color: colors.muted, lineHeight: 20, letterSpacing: 0.1 },
-  label: { fontSize: 13, fontWeight: "700" as const, color: colors.muted, letterSpacing: 0.15 },
+  title: { fontSize: 26, fontWeight: "600" as const, color: colors.text, letterSpacing: -0.3 },
+  heading: { fontSize: 17, fontWeight: "600" as const, color: colors.text, letterSpacing: -0.2 },
+  body: { fontSize: 15, fontWeight: "400" as const, color: colors.text, lineHeight: 22, letterSpacing: 0.1 },
+  muted: { fontSize: 13, fontWeight: "400" as const, color: colors.muted, lineHeight: 20, letterSpacing: 0.1 },
+  label: { fontSize: 13, fontWeight: "500" as const, color: colors.muted, letterSpacing: 0.2 },
 };
 
 export const shadow = Platform.select({

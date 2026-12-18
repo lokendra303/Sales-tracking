@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Image, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { Button } from "@/components/ui";
+import { compressPhoto } from "@/lib/photos";
 import { colors, typo } from "@/lib/theme";
 
 type CameraModule = typeof import("expo-camera");

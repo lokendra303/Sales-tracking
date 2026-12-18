@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { router, useLocalSearchParams, type Href } from "expo-router";
 import { Alert, StyleSheet, Text } from "react-native";
 import { Button, Card, Screen, ScreenHeader } from "@/components/ui";
-import { bestFix, loadLocation } from "@/lib/device-location";
+import { loadLocation, quickFix } from "@/lib/device-location";
 import { useAuth } from "@/lib/auth";
 import { api, ApiError, isOfflineError, type BeatToday, type CheckPreview, type Visit } from "@/lib/api";
 import { haversineMeters, visitRules } from "@/lib/geo";
@@ -73,13 +73,26 @@ export default function CheckInScreen() {
       setLocating(true);
       setError("");
       try {
+        const cached = await offlinePreview({ lat: 0, lng: 0 });
+        if (cached.name !== "Shop check" || cached.address || cached.city) {
+          setPreview((current) =>
+            current?.distanceMeters != null
+              ? current
+              : {
+                  ...cached,
+                  distanceMeters: null,
+                  withinRadius: false,
+                  withinStart: undefined,
+                },
+          );
+        }
         const Location = await loadLocation();
         const permission = Location ? await Location.requestForegroundPermissionsAsync() : null;
         if (!Location || !permission?.granted) {
           setError("Turn on location so we can save where this visit started.");
           return null;
         }
-        const point = await bestFix(Location, 6000);
+        const point = await quickFix(Location, 4000);
         coordsAt.current = Date.now();
         setCoords(point);
         if (accessToken) {

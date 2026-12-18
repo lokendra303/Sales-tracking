@@ -3,7 +3,7 @@ import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { ActivityIndicator, Alert, Image, StyleSheet, Text } from "react-native";
 import { LiveCamera } from "@/components/live-camera";
 import { ReasonPrompt } from "@/components/reason-prompt";
-import { loadLocation } from "@/lib/device-location";
+import { loadLocation, quickFix } from "@/lib/device-location";
 import { Button, Card, Field, Screen, ScreenHeader } from "@/components/ui";
 import { useAuth } from "@/lib/auth";
 import { assertNearShop, finishReading } from "@/lib/finish-visit";
@@ -48,17 +48,23 @@ export default function DraftVisitScreen() {
     if (!visit) return;
     setBusy(true);
     try {
-      const kept = await keepPhoto(fileUri, `${visit.localId}-${Date.now()}`);
-      const Location = await loadLocation();
-      const permission = Location ? await Location.requestForegroundPermissionsAsync() : { granted: false };
-      const position = permission.granted && Location
-        ? await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced })
-        : null;
+      const keptPromise = keepPhoto(fileUri, `${visit.localId}-${Date.now()}`);
+      const pointPromise = (async () => {
+        const Location = await loadLocation();
+        const permission = Location ? await Location.requestForegroundPermissionsAsync() : { granted: false };
+        if (!permission.granted || !Location) return null;
+        try {
+          return await quickFix(Location, 2500);
+        } catch {
+          return null;
+        }
+      })();
+      const [kept, point] = await Promise.all([keptPromise, pointPromise]);
       const capturedAt = new Date().toISOString();
       const fields = {
-        lat: position?.coords.latitude ?? visit.checkinLat,
-        lng: position?.coords.longitude ?? visit.checkinLng,
-        accuracy: position?.coords.accuracy ?? visit.checkinAccuracy,
+        lat: point?.lat ?? visit.checkinLat,
+        lng: point?.lng ?? visit.checkinLng,
+        accuracy: point?.accuracy ?? visit.checkinAccuracy,
         capturedAt,
       };
       const job = await offline.enqueue({
@@ -159,8 +165,9 @@ export default function DraftVisitScreen() {
       });
       const next: LocalVisit = { ...visit, notes: note, outcome, completeJobId: job.id };
       await saveLocalVisit(next);
+      setVisit(next);
       void offline.flush();
-      router.replace("/visits");
+      if (outcome !== "SUCCESS") router.replace("/visits");
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Could not complete the visit.");
     } finally {
@@ -227,9 +234,9 @@ export default function DraftVisitScreen() {
         <>
           <Field label="Visit note" value={notes} onChangeText={setNotes} multiline placeholder="What happened" />
           {actionError ? <Text style={styles.warn}>{actionError}</Text> : null}
-          <Button title="Complete visit" tone="green" onPress={() => complete("SUCCESS")} disabled={busy} />
-          <Button title="Customer not there" tone="red" onPress={() => askReason("unavailable")} disabled={busy} />
-          <Button title="Do later" tone="outline" onPress={() => askReason("later")} disabled={busy} />
+          <Button title="Complete visit" tone="green" onPress={() => complete("SUCCESS")} loading={busy} />
+          <Button title="Customer not there" tone="red" onPress={() => { if (!busy) askReason("unavailable"); }} />
+          <Button title="Do later" tone="outline" onPress={() => { if (!busy) askReason("later"); }} />
           <ReasonPrompt
             visible={reasonFor != null}
             title={reasonFor === "later" ? "Do later" : "Customer not there"}
@@ -250,8 +257,8 @@ export default function DraftVisitScreen() {
           {visit.outcome === "SUCCESS" ? (
             <>
               <Button
-                title="Record sale (optional)"
-                tone="outline"
+                title="Record sale"
+                tone="green"
                 onPress={() =>
                   router.push({
                     pathname: "/sale/new",
@@ -264,6 +271,7 @@ export default function DraftVisitScreen() {
                   })
                 }
               />
+              <Button title="No sale, back to today’s beat" tone="outline" onPress={() => router.replace("/visits")} />
               <Text style={styles.hint}>A sale is optional. Skip it when this visit had no order.</Text>
             </>
           ) : null}

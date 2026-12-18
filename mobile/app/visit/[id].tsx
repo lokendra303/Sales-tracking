@@ -4,7 +4,6 @@ import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, Tex
 import { LiveCamera } from "@/components/live-camera";
 import { ReasonPrompt } from "@/components/reason-prompt";
 import { ServerPhoto } from "@/components/server-photo";
-import { loadLocation } from "@/lib/device-location";
 import { ActionRow, Button, Card, Field, Screen, ScreenHeader } from "@/components/ui";
 import { useAuth } from "@/lib/auth";
 import {
@@ -22,6 +21,7 @@ import { haversineMeters, visitRules } from "@/lib/geo";
 import { useOffline } from "@/lib/offline";
 import { ensureGalleryAccess } from "@/lib/gallery";
 import { keepPhoto } from "@/lib/photos";
+import { loadLocation, quickFix } from "@/lib/device-location";
 import { openCall, openMapPin, openNavigate, openWhatsApp, when } from "@/lib/format";
 import { isManager, isSales } from "@/lib/roles";
 import { goBack } from "@/lib/nav";
@@ -43,6 +43,7 @@ export default function VisitScreen() {
   const [reason, setReason] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [finishing, setFinishing] = useState(false);
   const [actionError, setActionError] = useState("");
   const [capturing, setCapturing] = useState(false);
   const [demoUris, setDemoUris] = useState<Record<number, string>>({});
@@ -99,16 +100,22 @@ export default function VisitScreen() {
   async function saveLivePhoto(fileUri: string) {
     if (!accessToken || !visit) return;
     setBusy(true);
-    const Location = await loadLocation();
-    const permission = Location ? await Location.requestForegroundPermissionsAsync() : { granted: false };
-    const position = permission.granted && Location
-      ? await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced })
-      : null;
-    const kept = await keepPhoto(fileUri, `visit-${visit.id}-${Date.now()}`);
+    const keptPromise = keepPhoto(fileUri, `visit-${visit.id}-${Date.now()}`);
+    const pointPromise = (async () => {
+      const Location = await loadLocation();
+      const permission = Location ? await Location.requestForegroundPermissionsAsync() : { granted: false };
+      if (!permission.granted || !Location) return null;
+      try {
+        return await quickFix(Location, 2500);
+      } catch {
+        return null;
+      }
+    })();
+    const [kept, point] = await Promise.all([keptPromise, pointPromise]);
     const fields = {
-      lat: position?.coords.latitude,
-      lng: position?.coords.longitude,
-      accuracy: position?.coords.accuracy ?? undefined,
+      lat: point?.lat ?? visit.checkinLat ?? undefined,
+      lng: point?.lng ?? visit.checkinLng ?? undefined,
+      accuracy: point?.accuracy ?? visit.checkinAccuracy ?? undefined,
       capturedAt: new Date().toISOString(),
     };
     try {
@@ -265,7 +272,7 @@ export default function VisitScreen() {
   }
 
   async function complete(outcome: "SUCCESS" | "UNAVAILABLE", reasonNote?: string) {
-    if (!accessToken || !visit || busy) return;
+    if (!accessToken || !visit || busy || finishing) return;
     const note = (reasonNote ?? notes).trim();
     const photoSaved = offline.jobs.some((job) => job.kind === "visit-photo" && job.path === `/visits/${visit.id}/photo`);
     if (outcome === "SUCCESS" && !visit.hasPhoto && !photoSaved) {
@@ -273,7 +280,7 @@ export default function VisitScreen() {
       return;
     }
     setActionError("");
-    setBusy(true);
+    setFinishing(true);
     try {
       if (photoSaved) await offline.flush();
       let current = visit;
@@ -296,8 +303,9 @@ export default function VisitScreen() {
         }
       }
       const body = { outcome, notes: note || undefined, checkedOutAt: new Date().toISOString(), ...point };
+      let saved: Visit | null = null;
       try {
-        await api(`/visits/${visit.id}/complete`, {
+        saved = await api<Visit>(`/visits/${visit.id}/complete`, {
           method: "POST",
           token: accessToken,
           body: JSON.stringify(body),
@@ -318,11 +326,15 @@ export default function VisitScreen() {
         return;
       }
       if (id) await removeItem(`visit-notes:${id}`);
+      if (outcome === "SUCCESS" && saved) {
+        setVisit(saved);
+        return;
+      }
       router.replace("/visits");
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Could not complete the visit.");
     } finally {
-      setBusy(false);
+      setFinishing(false);
     }
   }
 
@@ -389,6 +401,23 @@ export default function VisitScreen() {
           <Button title="Call" flex onPress={() => openCall(visit.phone!)} />
           <Button title="WhatsApp" tone="outline" flex onPress={() => openWhatsApp(visit.phone!)} />
         </ActionRow>
+      ) : null}
+      {sales && !open && visit.outcome === "SUCCESS" && !visit.saleId ? (
+        <Card>
+          <Text style={styles.cardTitle}>Sale</Text>
+          <Text style={typo.muted}>This visit is finished. Add a sale if there was an order, or go back to today’s beat.</Text>
+          <Button
+            title="Record sale"
+            tone="green"
+            onPress={() =>
+              router.push({
+                pathname: "/sale/new",
+                params: { visitId: String(visit.id), name: visit.name },
+              })
+            }
+          />
+          <Button title="No sale, back to today’s beat" tone="outline" onPress={() => router.replace("/visits")} />
+        </Card>
       ) : null}
       <Button
         title="Open shop on map"
@@ -506,9 +535,9 @@ export default function VisitScreen() {
         <>
           <Field label="Visit note" value={notes} onChangeText={setNotes} multiline placeholder="What happened" />
           {actionError ? <Text style={styles.warn}>{actionError}</Text> : null}
-          <Button title="Complete visit" tone="green" onPress={() => complete("SUCCESS")} disabled={busy} />
-          <Button title="Customer not there" tone="red" onPress={() => askReason("unavailable")} disabled={busy} />
-          <Button title="Do later" tone="outline" onPress={() => askReason("later")} disabled={busy} />
+          <Button title="Complete visit" tone="green" onPress={() => complete("SUCCESS")} loading={finishing} />
+          <Button title="Customer not there" tone="red" onPress={() => { if (!busy && !finishing) askReason("unavailable"); }} />
+          <Button title="Do later" tone="outline" onPress={() => { if (!busy && !finishing) askReason("later"); }} />
           <ReasonPrompt
             visible={reasonFor != null}
             title={reasonFor === "later" ? "Do later" : "Customer not there"}
@@ -566,18 +595,6 @@ export default function VisitScreen() {
                 customerId: visit.customerId ? String(visit.customerId) : undefined,
                 beatStopId: visit.beatStopId ? String(visit.beatStopId) : undefined,
               },
-            })
-          }
-        />
-      ) : null}
-      {sales && !open && visit.outcome === "SUCCESS" && !visit.saleId ? (
-        <Button
-          title="Record sale (optional)"
-          tone="outline"
-          onPress={() =>
-            router.push({
-              pathname: "/sale/new",
-              params: { visitId: String(visit.id), name: visit.name },
             })
           }
         />

@@ -8,7 +8,6 @@ import {
   Badge,
   Button,
   Card,
-  Chip,
   EmptyState,
   ListScroll,
   Screen,
@@ -18,32 +17,13 @@ import {
 import { useAuth } from "@/lib/auth";
 import { useLayout } from "@/lib/layout";
 import { api, type BeatToday, type Customer, type Lead, type UpcomingBeatDay, type UpcomingBeats } from "@/lib/api";
-import { leadIsOpen, money, openCall, openNavigate, openWhatsApp, tempColor } from "@/lib/format";
+import { leadIsOpen, openCall, openNavigate, openWhatsApp, tempColor } from "@/lib/format";
 import { leadStage, sortByStage, stageColors, type LeadStage, type StageBucket } from "@/lib/lead-stage";
 import { isSales } from "@/lib/roles";
 import { colors, radius, shadow } from "@/lib/theme";
 
 type HqFilter = "all" | "none" | string;
 type BeatFilter = "all" | "none" | number;
-
-function formatPlanDay(iso: string) {
-  return new Date(`${iso}T00:00:00`).toLocaleDateString("en-IN", {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-  });
-}
-
-function nextPlanDay(lead: Lead, days: UpcomingBeatDay[]) {
-  const ids = new Set((lead.beats ?? []).map((beat) => beat.id));
-  return days.find((day) => ids.has(day.beatId)) ?? null;
-}
-
-function leadBeatLine(lead: Lead) {
-  const beats = lead.beats ?? [];
-  if (!beats.length) return "No beat";
-  return beats.map((b) => b.name).join(", ");
-}
 
 function matchesBeatFilters(lead: Lead, hqFilter: HqFilter, beatFilter: BeatFilter) {
   const beats = lead.beats ?? [];
@@ -295,7 +275,6 @@ export default function LeadsScreen() {
     return [...list].sort((a, b) => sortByStage(a.stage, b.stage));
   }, [rows, sales, searching, tab]);
 
-  const visitedToday = rows.filter((row) => row.stage.bucket === "done" && row.stage.rank === 0).length;
   // Managers review leads like the desk; customers stay off this list.
   const showCustomers = sales && scope === "today" && (searching || tab === "done");
   const filtersActive = hqFilter !== "all" || beatFilter !== "all";
@@ -320,10 +299,12 @@ export default function LeadsScreen() {
           subtitle={
             sales
               ? scope === "upcoming"
-                ? "Next 30 days"
+                ? "Your shops on beats in the next 30 days"
                 : scope === "previous"
-                  ? "Still assigned to you"
-                  : todayBeatName || "Today's beat"
+                  ? "Still assigned to you, off today's beat"
+                  : todayBeatName
+                    ? `Your shops on beat ${todayBeatName}`
+                    : "Your shops on today's beat"
               : `${visible.length} lead${visible.length === 1 ? "" : "s"}`
           }
           right={
@@ -353,19 +334,38 @@ export default function LeadsScreen() {
         {sales ? (
           <>
             <View style={styles.scopeRow}>
-              <Chip label="Today" on={scope === "today"} onPress={() => setScope("today")} />
-              <Chip label="Upcoming" on={scope === "upcoming"} onPress={() => setScope("upcoming")} />
-              <Chip label="Previous" on={scope === "previous"} onPress={() => setScope("previous")} />
-              <Chip
-                label={filtersActive ? "Filtered" : "Filter"}
-                on={filtersOpen || filtersActive}
+              <View style={[styles.tabs, styles.scopeTabs]}>
+                {(
+                  [
+                    ["today", "Today"],
+                    ["upcoming", "Upcoming"],
+                    ["previous", "Previous"],
+                  ] as const
+                ).map(([id, label]) => {
+                  const on = scope === id;
+                  return (
+                    <Pressable
+                      key={id}
+                      onPress={() => setScope(id)}
+                      style={[styles.tab, on && styles.tabOn]}
+                      accessibilityRole="tab"
+                      accessibilityState={{ selected: on }}
+                    >
+                      <Text style={[styles.tabText, on && styles.tabTextOn]} numberOfLines={1}>
+                        {label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <Pressable
+                style={[styles.filterBtn, (filtersOpen || filtersActive) && styles.filterBtnOn]}
                 onPress={() => setFiltersOpen((open) => !open)}
-              />
-              <Text style={styles.scopeMeta} numberOfLines={1}>
-                {scope === "today"
-                  ? `${visitedToday} done · ${counts.todo} to do`
-                  : `${rows.length} shop${rows.length === 1 ? "" : "s"}`}
-              </Text>
+                accessibilityRole="button"
+                accessibilityLabel="Filter by HQ or beat"
+              >
+                <Ionicons name="options-outline" size={18} color={filtersOpen || filtersActive ? colors.blue : colors.muted} />
+              </Pressable>
             </View>
             {showHqBeat ? (
               <View style={[styles.menus, { zIndex: 3 }]}>
@@ -417,14 +417,29 @@ export default function LeadsScreen() {
                 })}
               </View>
             ) : (
-              <Text style={styles.searchNote}>
+              <Text style={styles.caption}>
                 {scope === "upcoming"
                   ? "Search stays on upcoming beats."
                   : scope === "previous"
-                    ? "Search stays on leads assigned to you."
+                    ? "Search stays on shops still assigned to you."
                     : "Search stays on today's beat."}
               </Text>
             )}
+            {!searching ? (
+              <Text style={styles.caption}>
+                {scope === "upcoming"
+                  ? "Shops on beats planned in the next 30 days."
+                  : scope === "previous"
+                    ? "Still assigned to you, but not on today's beat and not on an upcoming beat."
+                    : tab === "todo"
+                      ? "Still to visit. Finished shops are under Done."
+                      : tab === "later"
+                        ? "A follow-up is set for another day."
+                        : tab === "done"
+                          ? "Already visited, sold, or closed."
+                          : "Waiting for your manager to approve them."}
+              </Text>
+            ) : null}
           </>
         ) : (
           <>
@@ -485,81 +500,55 @@ export default function LeadsScreen() {
             const temp = tempColor(lead.temperature);
             const tone = stageColors[stage.tone];
             const inProgress = lead.lastVisit?.status === "IN_PROGRESS";
-            const initial = (lead.name.trim()[0] || "?").toUpperCase();
-            const plan = sales && scope === "upcoming" ? nextPlanDay(lead, upcomingDays) : null;
             const markedLater = stage.label.startsWith("Do later");
+            const hasMap = lead.latitude != null || Boolean(lead.address) || Boolean(lead.mapsLink);
             return (
               <Card key={`lead-${lead.id}`} style={{ ...styles.leadCard, borderLeftColor: tone.fg }}>
                 <Pressable onPress={() => router.push(`/lead/${lead.id}`)} style={styles.leadBody}>
-                  <View style={styles.leadTop}>
-                    <View style={[styles.avatar, { backgroundColor: tone.bg }]}>
-                      <Text style={[styles.avatarText, { color: tone.fg }]}>{initial}</Text>
-                    </View>
-                    <View style={{ flex: 1, gap: 2 }}>
-                      <View style={styles.row}>
-                        <Text style={styles.name} numberOfLines={1}>
-                          {lead.name}
-                        </Text>
-                        <Badge
-                          label={temp.label}
-                          tone={lead.temperature === "HOT" ? "red" : lead.temperature === "COLD" ? "blue" : "amber"}
-                        />
-                        {markedLater ? <Badge label="Do later" tone="amber" /> : null}
-                      </View>
-                      <View style={styles.stage}>
-                        <Ionicons name={stage.icon} size={12} color={tone.fg} />
-                        <Text style={[styles.stageText, { color: tone.fg }]} numberOfLines={1}>
-                          {stage.label}
-                        </Text>
-                      </View>
-                    </View>
+                  <View style={styles.leadMain}>
+                    <Text style={styles.name} numberOfLines={1}>
+                      {lead.name}
+                    </Text>
+                    <Text style={styles.place} numberOfLines={1}>
+                      {[lead.city, lead.phone].filter(Boolean).join(" · ") || "No phone"}
+                      {office && lead.assigneeName ? ` · ${lead.assigneeName}` : ""}
+                    </Text>
                   </View>
-                  <Text style={styles.meta} numberOfLines={1}>
-                    {[
-                      plan ? `${formatPlanDay(plan.date)} · ${plan.beatName}` : leadBeatLine(lead),
-                      lead.city,
-                      lead.phone,
-                      lead.productInterest || lead.businessType,
-                      lead.potential ? money(lead.potential) : null,
-                      office && lead.assigneeName ? `→ ${lead.assigneeName}` : null,
-                      office && lead.createdByName ? `by ${lead.createdByName}` : null,
-                      lead.latitude != null ? "Pinned" : null,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </Text>
-                </Pressable>
-                {sales && inProgress && lead.lastVisit?.id ? (
-                  <Button
-                    title="Continue"
-                    tone="green"
-                    size="sm"
-                    icon="time-outline"
-                    onPress={() => router.push(`/visit/${lead.lastVisit!.id}`)}
+                  <Badge
+                    label={markedLater ? "Later" : temp.label}
+                    tone={markedLater || lead.temperature === "WARM" ? "amber" : lead.temperature === "HOT" ? "red" : lead.temperature === "COLD" ? "blue" : "amber"}
                   />
-                ) : null}
-                <ActionRow>
-                  <Button
-                    title="Call"
-                    tone="outline"
-                    size="sm"
-                    icon="call-outline"
-                    flex
-                    onPress={() => {
-                      openCall(lead.phone);
-                      if (leadIsOpen(lead)) {
-                        api(`/leads/${lead.id}/contacted`, { method: "POST", token: accessToken }).catch(() => undefined);
-                      }
-                    }}
-                  />
-                  <Button title="WhatsApp" tone="outline" size="sm" icon="logo-whatsapp" flex onPress={() => openWhatsApp(lead.phone)} />
-                  {lead.latitude != null || lead.address || lead.mapsLink ? (
-                    <Button
-                      title="Map"
-                      tone="outline"
-                      size="sm"
-                      icon="map-outline"
-                      flex
+                  {sales && inProgress && lead.lastVisit?.id ? (
+                    <Pressable
+                      style={styles.iconBtn}
+                      onPress={() => router.push(`/visit/${lead.lastVisit!.id}`)}
+                      accessibilityLabel="Continue visit"
+                    >
+                      <Ionicons name="play" size={16} color={colors.green} />
+                    </Pressable>
+                  ) : null}
+                  {lead.phone ? (
+                    <Pressable
+                      style={styles.iconBtn}
+                      onPress={() => {
+                        openCall(lead.phone);
+                        if (leadIsOpen(lead)) {
+                          api(`/leads/${lead.id}/contacted`, { method: "POST", token: accessToken }).catch(() => undefined);
+                        }
+                      }}
+                      accessibilityLabel="Call"
+                    >
+                      <Ionicons name="call-outline" size={16} color={colors.blue} />
+                    </Pressable>
+                  ) : null}
+                  {lead.phone ? (
+                    <Pressable style={styles.iconBtn} onPress={() => openWhatsApp(lead.phone)} accessibilityLabel="WhatsApp">
+                      <Ionicons name="logo-whatsapp" size={16} color={colors.green} />
+                    </Pressable>
+                  ) : null}
+                  {hasMap ? (
+                    <Pressable
+                      style={styles.iconBtn}
                       onPress={() => {
                         if (lead.latitude == null && lead.mapsLink) {
                           Linking.openURL(lead.mapsLink).catch(() => undefined);
@@ -567,59 +556,55 @@ export default function LeadsScreen() {
                         }
                         openNavigate(lead.latitude, lead.longitude, [lead.address, lead.city].filter(Boolean).join(", "));
                       }}
+                      accessibilityLabel="Map"
+                    >
+                      <Ionicons name="map-outline" size={16} color={colors.blue} />
+                    </Pressable>
+                  ) : null}
+                </Pressable>
+                {office && lead.approvalStatus === "PENDING" ? (
+                  <ActionRow>
+                    <Button
+                      title="Approve"
+                      tone="green"
+                      size="sm"
+                      flex
+                      onPress={() => {
+                        api(`/leads/${lead.id}/approval`, {
+                          method: "POST",
+                          token: accessToken,
+                          body: JSON.stringify({ decision: "APPROVED" }),
+                        })
+                          .then(load)
+                          .catch((err) => Alert.alert("Could not approve", err instanceof Error ? err.message : "Try again."));
+                      }}
                     />
-                  ) : null}
-                  {office && lead.approvalStatus === "PENDING" ? (
-                    <>
-                      <Button
-                        title="Approve"
-                        tone="green"
-                        size="sm"
-                        flex
-                        onPress={() => {
-                          api(`/leads/${lead.id}/approval`, {
-                            method: "POST",
-                            token: accessToken,
-                            body: JSON.stringify({ decision: "APPROVED" }),
-                          })
-                            .then(load)
-                            .catch((err) =>
-                              Alert.alert("Could not approve", err instanceof Error ? err.message : "Try again."),
-                            );
-                        }}
-                      />
-                      <Button
-                        title="Reject"
-                        tone="red"
-                        size="sm"
-                        flex
-                        onPress={() =>
-                          Alert.alert("Reject this lead?", `${lead.name} will stay off the salesperson's visits.`, [
-                            { text: "Cancel", style: "cancel" },
-                            {
-                              text: "Reject",
-                              style: "destructive",
-                              onPress: () => {
-                                api(`/leads/${lead.id}/approval`, {
-                                  method: "POST",
-                                  token: accessToken,
-                                  body: JSON.stringify({ decision: "REJECTED" }),
-                                })
-                                  .then(load)
-                                  .catch((err) =>
-                                    Alert.alert("Could not reject", err instanceof Error ? err.message : "Try again."),
-                                  );
-                              },
+                    <Button
+                      title="Reject"
+                      tone="red"
+                      size="sm"
+                      flex
+                      onPress={() =>
+                        Alert.alert("Reject this lead?", `${lead.name} will stay off the salesperson's visits.`, [
+                          { text: "Cancel", style: "cancel" },
+                          {
+                            text: "Reject",
+                            style: "destructive",
+                            onPress: () => {
+                              api(`/leads/${lead.id}/approval`, {
+                                method: "POST",
+                                token: accessToken,
+                                body: JSON.stringify({ decision: "REJECTED" }),
+                              })
+                                .then(load)
+                                .catch((err) => Alert.alert("Could not reject", err instanceof Error ? err.message : "Try again."));
                             },
-                          ])
-                        }
-                      />
-                    </>
-                  ) : null}
-                  {office && lead.approvalStatus !== "PENDING" ? (
-                    <Button title="Open / assign" tone="outline" size="sm" flex onPress={() => router.push(`/lead/${lead.id}`)} />
-                  ) : null}
-                </ActionRow>
+                          },
+                        ])
+                      }
+                    />
+                  </ActionRow>
+                ) : null}
               </Card>
             );
           })}
@@ -627,18 +612,28 @@ export default function LeadsScreen() {
             <>
               {sales ? <Text style={styles.section}>Customers</Text> : null}
               {todayCustomers.map((customer) => (
-                <Card key={`cust-${customer.id}`}>
-                  <View style={styles.row}>
-                    <Text style={styles.name} numberOfLines={2}>
-                      {customer.name}
-                    </Text>
+                <Card key={`cust-${customer.id}`} style={styles.leadCard}>
+                  <View style={styles.leadBody}>
+                    <View style={styles.leadMain}>
+                      <Text style={styles.name} numberOfLines={1}>
+                        {customer.name}
+                      </Text>
+                      <Text style={styles.place} numberOfLines={1}>
+                        {customer.phone || "No phone"}
+                      </Text>
+                    </View>
                     <Badge label="Customer" tone="green" />
+                    {customer.phone ? (
+                      <Pressable style={styles.iconBtn} onPress={() => openCall(customer.phone)} accessibilityLabel="Call">
+                        <Ionicons name="call-outline" size={16} color={colors.blue} />
+                      </Pressable>
+                    ) : null}
+                    {customer.phone ? (
+                      <Pressable style={styles.iconBtn} onPress={() => openWhatsApp(customer.phone)} accessibilityLabel="WhatsApp">
+                        <Ionicons name="logo-whatsapp" size={16} color={colors.green} />
+                      </Pressable>
+                    ) : null}
                   </View>
-                  <Text style={styles.meta}>{customer.phone}</Text>
-                  <ActionRow>
-                    <Button title="Call" tone="outline" icon="call-outline" flex onPress={() => openCall(customer.phone)} />
-                    <Button title="WhatsApp" tone="outline" icon="logo-whatsapp" flex onPress={() => openWhatsApp(customer.phone)} />
-                  </ActionRow>
                 </Card>
               ))}
             </>
@@ -695,8 +690,18 @@ const styles = StyleSheet.create({
   },
   pendingText: { flex: 1, color: colors.text, fontWeight: "700", fontSize: 13 },
   menus: { flexDirection: "row", gap: 8, zIndex: 2 },
-  scopeRow: { flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" },
-  scopeMeta: { flex: 1, textAlign: "right", color: colors.muted, fontSize: 12, fontWeight: "600" },
+  scopeRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  scopeTabs: { flex: 1 },
+  filterBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#E8EEF6",
+  },
+  filterBtnOn: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.blue },
+  caption: { color: colors.muted, fontSize: 13, fontWeight: "400", lineHeight: 18 },
   menu: { flex: 1 },
   menuOpen: { zIndex: 3 },
   menuBtn: {
@@ -729,27 +734,19 @@ const styles = StyleSheet.create({
   menuItemText: { color: colors.text, fontSize: 14, fontWeight: "400" },
   menuItemTextOn: { fontWeight: "600", color: colors.blue },
   row: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" },
-  name: { fontSize: 15, fontWeight: "600", color: colors.text, flex: 1, flexShrink: 1 },
-  meta: { color: colors.muted, fontSize: 13, fontWeight: "400", lineHeight: 18, flexShrink: 1 },
-  leadCard: { borderLeftWidth: 3, overflow: "hidden", padding: 12, gap: 8 },
-  leadBody: { gap: 4 },
-  leadTop: { flexDirection: "row", gap: 10, alignItems: "center" },
-  avatar: {
+  name: { fontSize: 15, fontWeight: "500", color: colors.text },
+  place: { color: colors.muted, fontSize: 13, fontWeight: "400", lineHeight: 18 },
+  leadCard: { borderLeftWidth: 3, overflow: "hidden", paddingVertical: 8, paddingHorizontal: 10, gap: 6 },
+  leadBody: { flexDirection: "row", alignItems: "center", gap: 6 },
+  leadMain: { flex: 1, gap: 1 },
+  iconBtn: {
     width: 32,
     height: 32,
-    borderRadius: 10,
+    borderRadius: 16,
     alignItems: "center",
     justifyContent: "center",
+    backgroundColor: colors.bg,
   },
-  avatarText: { fontWeight: "600", fontSize: 14 },
-  stage: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    alignSelf: "flex-start",
-    maxWidth: "100%",
-  },
-  stageText: { fontWeight: "400", fontSize: 12, flexShrink: 1 },
   tabs: {
     flexDirection: "row",
     backgroundColor: "#E8EEF6",
@@ -768,13 +765,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   tabOn: { backgroundColor: colors.card, elevation: 2, shadowColor: "#0F172A", shadowOpacity: 0.08, shadowRadius: 6, shadowOffset: { width: 0, height: 2 } },
-  tabText: { color: colors.muted, fontWeight: "700", fontSize: 13, flexShrink: 1 },
-  tabTextOn: { color: colors.text, fontWeight: "800" },
+  tabText: { color: colors.muted, fontWeight: "500", fontSize: 13, flexShrink: 1 },
+  tabTextOn: { color: colors.text, fontWeight: "500" },
   count: { minWidth: 20, height: 20, borderRadius: 10, paddingHorizontal: 5, backgroundColor: "#CBD5E1", alignItems: "center", justifyContent: "center" },
   countOn: { backgroundColor: colors.blue },
   countHot: { backgroundColor: colors.red },
-  countText: { color: colors.text, fontWeight: "800", fontSize: 11 },
+  countText: { color: colors.text, fontWeight: "500", fontSize: 11 },
   countTextOn: { color: "#fff" },
-  searchNote: { color: colors.muted, fontSize: 12, fontWeight: "600" },
   section: { fontSize: 15, fontWeight: "800", color: colors.text, marginTop: 6 },
 });

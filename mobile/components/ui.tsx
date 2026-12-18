@@ -556,7 +556,7 @@ const styles = StyleSheet.create({
   },
   headerMid: { flex: 1, alignItems: "flex-start" },
   headerMidCenter: { alignItems: "center" },
-  headerTitle: { fontSize: 18, fontWeight: "800", color: colors.text },
+  headerTitle: { fontSize: 18, fontWeight: "600", color: colors.text, letterSpacing: -0.2 },
   headerSub: { ...typo.muted, marginTop: 2 },
   headerRight: { minWidth: 40, alignItems: "flex-end", justifyContent: "center" },
   iconBtn: {
@@ -619,7 +619,7 @@ const styles = StyleSheet.create({
   btnInner: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, maxWidth: "100%" },
   btnSm: { minHeight: 34, paddingVertical: 6, paddingHorizontal: 8, borderRadius: 10, borderWidth: 1 },
   btnSmFlex: { flexGrow: 1, flexShrink: 1, flexBasis: 0 },
-  btnText: { fontWeight: "800", fontSize: 14, textAlign: "center", flexShrink: 1 },
+  btnText: { fontWeight: "500", fontSize: 15, letterSpacing: 0.1, textAlign: "center", flexShrink: 1 },
   btnTextSm: { fontWeight: "500", fontSize: 12 },
   chip: {
     alignSelf: "flex-start",
@@ -631,10 +631,10 @@ const styles = StyleSheet.create({
     borderColor: colors.line,
   },
   chipOn: { backgroundColor: colors.ink, borderColor: colors.ink },
-  chipText: { color: colors.text, fontWeight: "700", fontSize: 13 },
+  chipText: { color: colors.text, fontWeight: "500", fontSize: 13 },
   chipTextOn: { color: "#fff" },
   badge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.pill },
-  badgeText: { fontWeight: "800", fontSize: 11 },
+  badgeText: { fontWeight: "500", fontSize: 12, letterSpacing: 0.2 },
   empty: { alignItems: "center", gap: 10, paddingVertical: 28 },
   emptyIcon: {
     width: 48,

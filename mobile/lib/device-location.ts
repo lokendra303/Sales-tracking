@@ -64,3 +64,35 @@ export async function bestFix(Location: LocationModule, waitMs = 12000): Promise
   if (!best) throw new Error("Could not read GPS. Step outside or near a window and try again.");
   return best;
 }
+
+function toFix(position: { coords: { latitude: number; longitude: number; accuracy: number | null } }): Fix {
+  return {
+    lat: position.coords.latitude,
+    lng: position.coords.longitude,
+    accuracy: position.coords.accuracy ?? undefined,
+  };
+}
+
+/** A recent phone fix, or one balanced reading. Used when the screen should open without waiting on the GPS chip. */
+export async function quickFix(Location: LocationModule, waitMs = 4000): Promise<Fix> {
+  try {
+    const last = await Location.getLastKnownPositionAsync({ maxAge: 3 * 60 * 1000, requiredAccuracy: 80 });
+    if (last) return toFix(last);
+  } catch {
+    // A fresh reading below.
+  }
+
+  const current = await Promise.race([
+    Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }).catch(() => null),
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), waitMs)),
+  ]);
+  if (current) return toFix(current);
+
+  try {
+    const last = await Location.getLastKnownPositionAsync();
+    if (last) return toFix(last);
+  } catch {
+    // Nothing cached.
+  }
+  throw new Error("Could not read GPS. Step outside or near a window and try again.");
+}

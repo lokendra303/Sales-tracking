@@ -339,39 +339,42 @@ export default function LeadDetailScreen() {
 
   return (
     <Screen header={<ScreenHeader title="Lead" back align="center" fallback="/leads" />}>
-      <Card>
-        <View style={[styles.stage, { backgroundColor: stageTone.bg }]}>
-          <Ionicons name={stage.icon} size={18} color={stageTone.fg} />
-          <Text style={[styles.stageText, { color: stageTone.fg }]}>{stage.label}</Text>
-        </View>
-        <View style={styles.row}>
-          <Text style={styles.name} numberOfLines={2}>
-            {lead.name}
-          </Text>
+      <Card style={styles.hero}>
+        <View style={styles.chipRow}>
+          <View style={[styles.stage, { backgroundColor: stageTone.bg }]}>
+            <Ionicons name={stage.icon} size={16} color={stageTone.fg} />
+            <Text style={[styles.stageText, { color: stageTone.fg }]}>{stage.label}</Text>
+          </View>
           <Badge label={temp.label} tone={lead.temperature === "HOT" ? "red" : lead.temperature === "COLD" ? "blue" : "amber"} />
+          {lead.customerId ? <Badge label="Customer" tone="green" /> : null}
         </View>
-        {lead.customerId ? <Badge label="Customer" tone="green" /> : null}
-        <Text style={typo.muted}>{lead.contactPerson || "No contact person"}</Text>
-        <Text style={typo.body}>{lead.phone}</Text>
-        <Text style={typo.muted}>{[lead.address, lead.city].filter(Boolean).join(", ") || "No address"}</Text>
+        <Text style={styles.name} numberOfLines={2}>
+          {lead.name}
+        </Text>
+        <View style={styles.facts}>
+          <Fact label="Phone" value={lead.phone || "No phone"} />
+          <Fact label="Contact" value={lead.contactPerson || "No contact"} />
+          <Fact
+            label="Beat"
+            value={
+              (lead.beats ?? []).length
+                ? (lead.beats ?? []).map((b) => `${b.name}${b.hq ? ` · ${b.hq}` : ""}`).join(" · ")
+                : "No beat"
+            }
+          />
+          <Fact label="Assigned" value={lead.assigneeName || "Unassigned"} />
+        </View>
+        <Text style={styles.address} numberOfLines={2}>
+          {[lead.address, lead.city].filter(Boolean).join(", ") || "No address"}
+          {lead.latitude != null && lead.longitude != null ? " · Pin saved" : ""}
+        </Text>
         {lead.mapsLink ? (
           <Pressable onPress={() => Linking.openURL(lead.mapsLink!).catch(() => undefined)}>
             <Text style={styles.link}>Google Maps link</Text>
           </Pressable>
         ) : null}
-        <Text style={styles.beatLine}>
-          {(lead.beats ?? []).length
-            ? (lead.beats ?? []).map((b) => `${b.name}${b.hq ? ` · HQ ${b.hq}` : " · No HQ"}`).join(" · ")
-            : "No beat · No HQ"}
-        </Text>
-        {lead.latitude != null && lead.longitude != null ? (
-          <Text style={typo.muted}>
-            Map pin {lead.latitude.toFixed(5)}, {lead.longitude.toFixed(5)}
-          </Text>
-        ) : null}
-        <Text style={typo.muted}>
+        <Text style={styles.meta} numberOfLines={2}>
           {money(lead.potential)} · {leadStateLabel(lead)}
-          {lead.assigneeName ? ` · ${lead.assigneeName}` : ""}
           {lead.createdByName ? ` · Added by ${lead.createdByName}` : ""}
         </Text>
         {lead.approvalStatus === "PENDING" ? (
@@ -423,7 +426,7 @@ export default function LeadDetailScreen() {
             source={{
               uri: `https://staticmap.openstreetmap.de/staticmap.php?center=${lead.latitude},${lead.longitude}&zoom=16&size=560x240&markers=${lead.latitude},${lead.longitude},red-pushpin`,
             }}
-            style={styles.map}
+            style={styles.mapPreview}
             accessibilityLabel="Shop location map"
           />
         </Pressable>
@@ -630,64 +633,94 @@ export default function LeadDetailScreen() {
         </Card>
       ) : null}
 
-      {leadIsOpen(lead) ? (
-        <Button
-          title="Add follow-up"
-          tone="outline"
-          onPress={() => router.push({ pathname: "/follow-up/new", params: { leadId: String(lead.id) } })}
-        />
-      ) : null}
-
-      {leadIsOpen(lead) && !lead.customerId && lead.status !== "LOST" ? (
-        <Button title="Convert to customer" tone="outline" onPress={convert} />
-      ) : null}
-
-      {leadIsOpen(lead) && lead.status !== "LOST" && !lead.customerId ? (
-        <Button title="Mark lost" tone="ghost" onPress={markLost} />
-      ) : null}
-
-      <Text style={styles.section}>Follow-ups</Text>
-      {(lead.followUps ?? []).length === 0 ? (
-        <EmptyState icon="calendar-outline" text="None yet. Add one so this lead does not disappear." />
-      ) : (
-        (lead.followUps ?? []).map((item) => (
-          <Card key={item.id}>
-            <Text style={styles.followTitle}>
-              {item.type} · {when(item.dueAt)}
-            </Text>
-            <Text style={typo.muted}>{item.doneAt ? "Done" : item.overdue ? "Overdue" : "Upcoming"}</Text>
-            {item.notes ? <Text style={typo.muted}>{item.notes}</Text> : null}
-            {!item.doneAt ? (
-              <Pressable
-                onPress={async () => {
-                  await api(`/follow-ups/${item.id}/done`, { method: "POST", token: accessToken });
-                  await reminders.refresh();
-                  load();
-                }}
-              >
-                <Text style={styles.link}>Mark done</Text>
-              </Pressable>
-            ) : null}
-          </Card>
-        ))
-      )}
+      <Card style={styles.followCard}>
+        {leadIsOpen(lead) ? (
+          <Button
+            title="Add follow-up"
+            tone="outline"
+            onPress={() => router.push({ pathname: "/follow-up/new", params: { leadId: String(lead.id) } })}
+          />
+        ) : null}
+        {leadIsOpen(lead) && !lead.customerId && lead.status !== "LOST" ? (
+          <Button title="Convert to customer" tone="outline" onPress={convert} />
+        ) : null}
+        {leadIsOpen(lead) && lead.status !== "LOST" && !lead.customerId ? (
+          <Button title="Mark lost" tone="red" onPress={markLost} />
+        ) : null}
+        <Text style={styles.followHead}>Follow-ups</Text>
+        {(lead.followUps ?? []).length === 0 ? (
+          <Text style={styles.followEmpty}>None yet. Add one so this lead does not disappear.</Text>
+        ) : (
+          (lead.followUps ?? []).map((item) => (
+            <View key={item.id} style={styles.followItem}>
+              <Text style={styles.followTitle}>
+                {item.type} · {when(item.dueAt)}
+              </Text>
+              <Text style={typo.muted}>{item.doneAt ? "Done" : item.overdue ? "Overdue" : "Upcoming"}</Text>
+              {item.notes ? <Text style={typo.muted}>{item.notes}</Text> : null}
+              {!item.doneAt ? (
+                <Pressable
+                  onPress={async () => {
+                    await api(`/follow-ups/${item.id}/done`, { method: "POST", token: accessToken });
+                    await reminders.refresh();
+                    load();
+                  }}
+                >
+                  <Text style={styles.link}>Mark done</Text>
+                </Pressable>
+              ) : null}
+            </View>
+          ))
+        )}
+      </Card>
     </Screen>
   );
 }
 
+function Fact({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={styles.fact}>
+      <Text style={styles.factLabel}>{label}</Text>
+      <Text style={styles.factValue} numberOfLines={2}>
+        {value}
+      </Text>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
-  stage: { flexDirection: "row", alignItems: "center", gap: 8, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8 },
-  stageText: { fontWeight: "800", fontSize: 14, flexShrink: 1 },
+  hero: { gap: 8 },
+  chipRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
+  facts: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  fact: {
+    flexGrow: 1,
+    flexBasis: "46%",
+    backgroundColor: colors.bg,
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    gap: 2,
+  },
+  factLabel: { fontSize: 11, fontWeight: "500", letterSpacing: 0.6, textTransform: "uppercase", color: colors.muted },
+  factValue: { fontSize: 14, fontWeight: "500", color: colors.text },
+  address: { fontSize: 14, fontWeight: "400", lineHeight: 20, color: colors.text },
+  meta: { ...typo.muted, marginTop: 0 },
+  stage: { flexDirection: "row", alignItems: "center", gap: 6, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
+  stageText: { fontWeight: "500", fontSize: 13, flexShrink: 1 },
   row: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 },
-  name: { fontSize: 22, fontWeight: "800", color: colors.text, flex: 1, flexShrink: 1 },
-  beatLine: { color: colors.blue, fontWeight: "700", fontSize: 14, marginTop: 2 },
-  section: { fontSize: 16, fontWeight: "800", color: colors.text, marginTop: 8 },
-  followTitle: { fontWeight: "800", color: colors.text },
-  link: { color: colors.blue, fontWeight: "800" },
+  name: { fontSize: 22, fontWeight: "500", letterSpacing: -0.2, color: colors.text },
+  section: { fontSize: 16, fontWeight: "500", letterSpacing: -0.2, color: colors.text, marginTop: 8 },
+  followCard: { gap: 8 },
+  followHead: { fontSize: 16, fontWeight: "500", letterSpacing: -0.2, color: colors.text, marginTop: 4 },
+  followEmpty: { ...typo.muted, textAlign: "left" },
+  followItem: { gap: 2, paddingTop: 8, borderTopWidth: 1, borderTopColor: colors.line },
+  followTitle: { fontWeight: "500", color: colors.text },
+  link: { color: colors.blue, fontWeight: "500" },
   field: { gap: 6 },
-  label: { fontWeight: "800", color: colors.text },
+  label: { fontWeight: "500", color: colors.text },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   option: { ...typo.muted, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: colors.line },
-  picked: { color: colors.green, fontWeight: "800", paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: colors.line },
+  picked: { color: colors.green, fontWeight: "500", paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: colors.line },
   map: { width: "100%", height: 180, borderRadius: 16, backgroundColor: "#E2E8F0" },
+  mapPreview: { width: "100%", height: 120, borderRadius: 14, backgroundColor: "#E2E8F0" },
 });

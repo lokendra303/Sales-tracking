@@ -22,7 +22,7 @@ if (Platform.OS === "web") {
     link.id = "salesorbit-fonts";
     link.rel = "stylesheet";
     link.href =
-      "https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap";
+      "https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600&display=swap";
     document.head.appendChild(link);
   }
 }
