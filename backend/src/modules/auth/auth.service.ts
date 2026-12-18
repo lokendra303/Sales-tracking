@@ -363,6 +363,7 @@ export async function sendRegisterOtp(emailRaw: string) {
     data: {
       email,
       purpose: "register",
+      code,
       codeHash,
       expiresAt: new Date(Date.now() + OTP_TTL_MS),
     },
@@ -545,6 +546,7 @@ export async function sendForgotPasswordOtp(phoneRaw: string) {
     data: {
       email,
       purpose: RESET_PURPOSE,
+      code,
       codeHash,
       expiresAt: new Date(Date.now() + OTP_TTL_MS),
     },

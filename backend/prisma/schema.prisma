@@ -210,6 +210,7 @@ model EmailOtp {
   id         Int       @id @default(autoincrement())
   email      String
   purpose    String    @default("register")
+  code       String?
   codeHash   String
   expiresAt  DateTime
   attempts   Int       @default(0)

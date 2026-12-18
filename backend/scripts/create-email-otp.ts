@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS \`emailotp\` (
   \`id\` INTEGER NOT NULL AUTO_INCREMENT,
   \`email\` VARCHAR(191) NOT NULL,
   \`purpose\` VARCHAR(191) NOT NULL DEFAULT 'register',
+  \`code\` VARCHAR(16) NULL,
   \`codeHash\` VARCHAR(191) NOT NULL,
   \`expiresAt\` DATETIME(3) NOT NULL,
   \`attempts\` INTEGER NOT NULL DEFAULT 0,

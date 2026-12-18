@@ -385,6 +385,7 @@ export async function requestTenantDelete(tenantId: number, adminUserId: number)
     data: {
       email,
       purpose,
+      code,
       codeHash: hashToken(code),
       expiresAt: new Date(Date.now() + DELETE_OTP_TTL_MS),
     },
