@@ -3,8 +3,8 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { router, useFocusEffect } from "expo-router";
 import { ManagerHome } from "@/components/manager-home";
-import { MixBar, ProgressRing } from "@/components/progress-charts";
-import { Avatar, Badge, Button, Card, EmptyState, Screen, ScreenHeader, Stat } from "@/components/ui";
+import { ProgressRing } from "@/components/progress-charts";
+import { Avatar, Badge, Button, Card, Screen, ScreenHeader, Stat } from "@/components/ui";
 import { useAuth } from "@/lib/auth";
 import { useField } from "@/lib/field";
 import { useOffline } from "@/lib/offline";
@@ -117,7 +117,7 @@ export default function HomeScreen() {
       header={
         <ScreenHeader
           title={`${greeting()}, ${firstName}`}
-          subtitle={manager ? `${roleLabel(roles)} · ${today}` : roleLabel(roles)}
+          subtitle={`${roleLabel(roles)} · ${today}`}
           right={
             <View style={styles.headerRight}>
               {!isAdmin(roles) ? (
@@ -138,59 +138,52 @@ export default function HomeScreen() {
       ) : null}
 
       {isSales(roles) ? (
-        <Card>
-          <Text style={styles.cardTitle}>Your day (simple flow)</Text>
-          <Text style={typo.muted}>
-            1. Start field work → 2. Open Beat (today’s list) → 3. Check in shop by shop. Leads shows today’s shops, and Upcoming on that screen shows later days.
-          </Text>
+        <Card style={field.session?.status === "ACTIVE" ? styles.fieldOn : undefined}>
           <View style={styles.row}>
-            <Text style={styles.cardTitle}>Field work</Text>
+            <View style={styles.flex}>
+              <Text style={styles.kicker}>Field work</Text>
+              <Text style={styles.cardTitle}>
+                {field.session?.status === "ACTIVE" ? "You're in the field" : "Ready when you leave"}
+              </Text>
+              <Text style={styles.quiet}>
+                {field.session?.status === "ACTIVE"
+                  ? `${field.session.durationMinutes} min today${field.session.liveStreaming ? " · live" : ""}`
+                  : `Live location ${field.session?.liveLocationEnabled ?? user?.liveLocationEnabled ? "on" : "off"}`}
+              </Text>
+            </View>
             <Badge
-              label={field.session?.status === "ACTIVE" ? (field.session.liveStreaming ? "Live" : "Active") : "Not started"}
+              label={field.session?.status === "ACTIVE" ? (field.session.liveStreaming ? "Live" : "On") : "Off"}
               tone={field.session?.status === "ACTIVE" ? "green" : "amber"}
             />
           </View>
-          {field.session?.status === "ACTIVE" ? (
-            <Text style={typo.muted}>
-              {field.session.durationMinutes} min today
-              {field.session.liveStreaming ? ` · ${field.session.pointCount} GPS points` : ""}
-            </Text>
-          ) : (
-            <Text style={typo.muted}>Turn on when you leave for the field.</Text>
-          )}
-          <Text style={styles.live}>
-            Live location: {field.session?.liveLocationEnabled ?? user?.liveLocationEnabled ? "On" : "Off"}
-            {field.session?.liveStreaming ? " · streaming" : ""}
-          </Text>
           {field.session?.lastSeenAt && field.session.liveStreaming ? (
-            <Text style={typo.muted}>Last point {ageLabel(field.session.lastSeenAgeSeconds)}</Text>
+            <Text style={styles.quiet}>Last point {ageLabel(field.session.lastSeenAgeSeconds)}</Text>
           ) : null}
           {field.queuedPoints > 0 ? (
-            <Text style={styles.warn}>{field.queuedPoints} GPS points are on this phone. They send when the network is back.</Text>
+            <Text style={styles.warn}>{field.queuedPoints} GPS points saved on this phone. They send when the network is back.</Text>
           ) : null}
-          {field.weakGps ? <Text style={styles.warn}>GPS is weak. Keep the visit going — we will not stop the day.</Text> : null}
+          {field.weakGps ? <Text style={styles.warn}>GPS is weak. Keep the visit going.</Text> : null}
           {field.notice ? <Text style={styles.warn}>{field.notice}</Text> : null}
           {field.session?.status === "ACTIVE" ? (
-            <Button title="End Field Work" tone="red" onPress={() => field.end()} />
+            <Button title="End field work" tone="red" onPress={() => field.end()} />
           ) : (
-            <Button title="Start Field Work" tone="green" onPress={() => field.start()} />
+            <Button title="Start field work" tone="green" onPress={() => field.start()} />
           )}
         </Card>
       ) : null}
 
       {isSales(roles) && beatToday ? (
-        <Card style={styles.beatCard}>
-          <View style={styles.beatTop}>
-            <View style={{ flex: 1, gap: 4 }}>
-              <Text style={styles.beatKicker}>Step 2 · Today’s target</Text>
-              <Text style={styles.cardTitle}>{beatToday.beatName || "Today’s beat"}</Text>
-              <Text style={styles.beatTerritory}>
-                HQ · {beatToday.territory?.trim() || "Not set"}
+        <Card>
+          <Pressable onPress={() => router.push("/visits")} style={styles.beatTop}>
+            <View style={styles.flex}>
+              <Text style={styles.kicker}>Today</Text>
+              <Text style={styles.cardTitle} numberOfLines={1}>
+                {beatToday.beatName || "Today’s beat"}
               </Text>
-              <Text style={styles.live}>
-                {beatToday.visitedOnBeat ?? beatToday.completedToday}/
-                {beatToday.beatSize ?? beatToday.stops.length} shops on this beat
-                {beatToday.missedOnBeat != null ? ` · ${beatToday.missedOnBeat} left` : ""}
+              <Text style={styles.quiet} numberOfLines={1}>
+                {beatToday.territory?.trim() ? `HQ · ${beatToday.territory.trim()}` : "No HQ"}
+                {" · "}
+                {beatToday.visitedOnBeat ?? beatToday.completedToday}/{beatToday.beatSize ?? beatToday.stops.length} shops
               </Text>
             </View>
             <ProgressRing
@@ -203,8 +196,8 @@ export default function HomeScreen() {
                     )
                   : 0
               }
-              size={72}
-              thickness={7}
+              size={64}
+              thickness={6}
               color={colors.green}
               trackColor={colors.line}
               label={`${Math.min(
@@ -215,72 +208,86 @@ export default function HomeScreen() {
                     100,
                 ),
               )}%`}
-              sublabel="done"
             />
-          </View>
-          {beatToday.message ? <Text style={typo.muted}>{beatToday.message}</Text> : null}
-          <Button title="Open today’s beat list" tone="green" onPress={() => router.push("/visits")} />
+          </Pressable>
+          {beatToday.message ? <Text style={styles.quiet}>{beatToday.message}</Text> : null}
+          {nextStop ? (
+            <View style={styles.next}>
+              <Text style={styles.kicker}>{nextStop.visitStatus === "IN_PROGRESS" ? "In progress" : "Next shop"}</Text>
+              <Text style={styles.shop} numberOfLines={1}>
+                {nextStop.name}
+              </Text>
+              <Text style={styles.quiet} numberOfLines={1}>
+                {[nextStop.address, nextStop.city].filter(Boolean).join(", ") || "Open the beat to check in"}
+              </Text>
+              <View style={styles.actions}>
+                {nextStop.placeLat != null && nextStop.placeLng != null ? (
+                  <Button
+                    title="Map"
+                    tone="outline"
+                    flex
+                    icon="navigate-outline"
+                    onPress={() =>
+                      openNavigate(
+                        nextStop.placeLat,
+                        nextStop.placeLng,
+                        [nextStop.address, nextStop.city].filter(Boolean).join(", "),
+                      )
+                    }
+                  />
+                ) : null}
+                <Button
+                  title={nextStop.visitStatus === "IN_PROGRESS" ? "Continue" : "Check in"}
+                  tone="green"
+                  flex
+                  onPress={() =>
+                    nextStop.visitId
+                      ? router.push(`/visit/${nextStop.visitId}`)
+                      : router.push({
+                          pathname: "/visit/check-in",
+                          params: {
+                            leadId: nextStop.leadId ? String(nextStop.leadId) : undefined,
+                            customerId: nextStop.customerId ? String(nextStop.customerId) : undefined,
+                            beatStopId: nextStop.id ? String(nextStop.id) : undefined,
+                          },
+                        })
+                  }
+                />
+              </View>
+            </View>
+          ) : (
+            <Button title="Open today’s beat" tone="green" onPress={() => router.push("/visits")} />
+          )}
         </Card>
       ) : null}
       {isSales(roles) && !beatToday ? (
         <Card>
-          <Text style={styles.cardTitle}>Today’s beat</Text>
-          <Text style={typo.muted}>No beat scheduled for you today. Ask your manager to assign one.</Text>
-          <Button title="Open Beat tab" tone="outline" onPress={() => router.push("/visits")} />
-          <Button title="Add a new lead" tone="green" onPress={() => router.push("/lead/new")} />
+          <Text style={styles.kicker}>Today</Text>
+          <Text style={styles.cardTitle}>No beat for today</Text>
+          <Text style={styles.quiet}>Ask your manager to assign one.</Text>
+          <View style={styles.actions}>
+            <Button title="Beat" tone="outline" flex onPress={() => router.push("/visits")} />
+            <Button title="Add lead" tone="green" flex onPress={() => router.push("/lead/new")} />
+          </View>
         </Card>
       ) : null}
 
       {isSales(roles) ? (
-        <Card>
-          <Text style={styles.cardTitle}>Tomorrow</Text>
-          {tomorrow?.stops.length ? (
-            <>
-              <Text style={styles.live}>{tomorrow.stops.length} stops planned</Text>
-              <Text style={typo.muted}>{tomorrow.stops.map((stop) => stop.name).join(" → ")}</Text>
-            </>
-          ) : (
-            <Text style={typo.muted}>No beat scheduled for tomorrow yet (set the cycle on the desk).</Text>
-          )}
-        </Card>
-      ) : null}
-
-      {isSales(roles) && nextStop ? (
-        <Card>
-          <Text style={styles.cardTitle}>{nextStop.visitStatus === "IN_PROGRESS" ? "Continue visit" : "Next stop"}</Text>
-          <Text style={styles.live}>{nextStop.name}</Text>
-          <Text style={typo.muted}>{[nextStop.address, nextStop.city].filter(Boolean).join(", ") || "Open Visits to check in"}</Text>
-          {nextStop.placeLat != null && nextStop.placeLng != null ? (
-            <Button
-              title="Follow map to shop"
-              tone="outline"
-              icon="navigate-outline"
-              onPress={() =>
-                openNavigate(
-                  nextStop.placeLat,
-                  nextStop.placeLng,
-                  [nextStop.address, nextStop.city].filter(Boolean).join(", "),
-                )
-              }
-            />
-          ) : null}
-          <Button
-            title={nextStop.visitStatus === "IN_PROGRESS" ? "Continue" : "Check in here"}
-            tone="green"
-            onPress={() =>
-              nextStop.visitId
-                ? router.push(`/visit/${nextStop.visitId}`)
-                : router.push({
-                    pathname: "/visit/check-in",
-                    params: {
-                      leadId: nextStop.leadId ? String(nextStop.leadId) : undefined,
-                      customerId: nextStop.customerId ? String(nextStop.customerId) : undefined,
-                      beatStopId: nextStop.id ? String(nextStop.id) : undefined,
-                    },
-                  })
-            }
-          />
-        </Card>
+        <Pressable style={styles.tomorrow} onPress={() => router.push("/visits")}>
+          <Ionicons name="calendar-outline" size={18} color={colors.blue} />
+          <View style={styles.flex}>
+            <Text style={styles.cardTitle}>Tomorrow</Text>
+            <Text style={styles.quiet} numberOfLines={1}>
+              {tomorrow?.stops.length
+                ? `${tomorrow.stops.length} shop${tomorrow.stops.length === 1 ? "" : "s"} · ${tomorrow.stops
+                    .slice(0, 2)
+                    .map((stop) => stop.name)
+                    .join(", ")}${tomorrow.stops.length > 2 ? ` +${tomorrow.stops.length - 2}` : ""}`
+                : "Nothing planned yet"}
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={16} color={colors.muted} />
+        </Pressable>
       ) : null}
 
       {isAdmin(roles) ? (
@@ -311,16 +318,16 @@ export default function HomeScreen() {
       ) : null}
 
       {pendingApprovals > 0 && !manager ? (
-        <Card>
-          <Text style={styles.cardTitle}>Waiting for approval</Text>
-          <Text style={typo.muted}>
-            {`${pendingApprovals} lead${pendingApprovals === 1 ? "" : "s"} you added ${pendingApprovals === 1 ? "is" : "are"} waiting for your manager.`}
+        <Pressable
+          style={styles.notice}
+          onPress={() => router.push({ pathname: "/leads", params: { filter: "pending" } })}
+        >
+          <Ionicons name="hourglass-outline" size={18} color={colors.amber} />
+          <Text style={styles.noticeText}>
+            {pendingApprovals} lead{pendingApprovals === 1 ? "" : "s"} waiting for your manager
           </Text>
-          <Button
-            title="View waiting leads"
-            onPress={() => router.push({ pathname: "/leads", params: { filter: "pending" } })}
-          />
-        </Card>
+          <Ionicons name="chevron-forward" size={16} color={colors.muted} />
+        </Pressable>
       ) : null}
 
       {isAdmin(roles) ? (
@@ -331,65 +338,59 @@ export default function HomeScreen() {
           </View>
           <Button title="Manage managers" onPress={() => router.push("/team")} />
         </Card>
-      ) : manager ? null : (
+      ) : manager ? null : isSales(roles) ? (
+        <View style={styles.metrics}>
+          <View style={styles.metric}>
+            <Text style={styles.metricValue}>{todayVisits}</Text>
+            <Text style={styles.metricLabel}>Visits</Text>
+          </View>
+          <View style={styles.metric}>
+            <Text style={styles.metricValue}>{todayLeads}</Text>
+            <Text style={styles.metricLabel}>Shops</Text>
+          </View>
+          <View style={styles.metric}>
+            <Text style={[styles.metricValue, overdue > 0 && { color: colors.red }]}>{overdue}</Text>
+            <Text style={styles.metricLabel}>Overdue</Text>
+          </View>
+        </View>
+      ) : (
         <Card>
-          <Text style={styles.cardTitle}>{isSales(roles) ? "Your progress" : "Company today"}</Text>
-          {isSales(roles) ? (
-            <View style={styles.progressBlock}>
-              <ProgressRing
-                percent={targetPercent}
-                size={96}
-                thickness={9}
-                color={colors.green}
-                trackColor={colors.line}
-                label={`${Math.min(100, Math.round(targetPercent || 0))}%`}
-                sublabel="target"
-              />
-              <View style={{ flex: 1, gap: 6 }}>
-                <Text style={styles.target}>{money(monthSales)}</Text>
-                <Text style={typo.muted}>
-                  {monthTarget ? `of ${money(monthTarget)} this month` : "Ask manager to set a monthly target"}
-                </Text>
-                <Text style={typo.muted}>{todaySales ? `Today ${money(todaySales)}` : "No sales yet today"}</Text>
-                <MixBar
-                  slices={[
-                    { key: "visits", label: "Visits", value: todayVisits, color: colors.blue },
-                    { key: "leads", label: "Leads", value: todayLeads, color: colors.amber },
-                    { key: "overdue", label: "Overdue", value: overdue, color: colors.red },
-                  ]}
-                />
-              </View>
-            </View>
-          ) : (
-            <View style={styles.stats}>
-              {isManager(roles) ? <Stat label="Team" value={String(teamCount)} /> : null}
-              <Stat label="Leads" value={String(todayLeads)} />
-              <Stat label="Overdue" value={String(overdue)} />
-            </View>
-          )}
-          {isSales(roles) ? (
-            <View style={styles.stats}>
-              <Stat label="Visits" value={String(todayVisits)} />
-              <Stat label="Leads" value={String(todayLeads)} />
-              <Stat label="Overdue" value={String(overdue)} />
-            </View>
-          ) : null}
+          <Text style={styles.cardTitle}>Company today</Text>
+          <View style={styles.stats}>
+            <Stat label="Leads" value={String(todayLeads)} />
+            <Stat label="Overdue" value={String(overdue)} />
+          </View>
         </Card>
       )}
+
+      {isSales(roles) ? (
+        <Card style={styles.monthCard}>
+          <View style={styles.flex}>
+            <Text style={styles.kicker}>This month</Text>
+            <Text style={styles.monthValue}>{money(monthSales)}</Text>
+            <Text style={styles.quiet}>
+              {monthTarget ? `${Math.min(100, Math.round(targetPercent || 0))}% of ${money(monthTarget)}` : "No target set"}
+              {todaySales ? ` · today ${money(todaySales)}` : ""}
+            </Text>
+          </View>
+        </Card>
+      ) : null}
 
       {isAdmin(roles) || manager ? null : (
         <Card>
           <Pressable onPress={() => router.push("/notifications")} style={styles.row}>
-            <Text style={styles.cardTitle}>{isSales(roles) ? "Upcoming" : "Team follow-ups"}</Text>
-            <Text style={styles.link}>Reminders</Text>
+            <Text style={styles.cardTitle}>{isSales(roles) ? "Follow-ups" : "Team follow-ups"}</Text>
+            <Text style={styles.link}>All</Text>
           </Pressable>
           {upcoming.length === 0 ? (
-            <EmptyState icon="calendar-outline" text="Nothing scheduled" />
+            <Text style={styles.quiet}>Nothing scheduled.</Text>
           ) : (
-            upcoming.map((item) => (
+            upcoming.slice(0, 3).map((item) => (
               <Pressable key={item.id} onPress={() => item.leadId && router.push(`/lead/${item.leadId}`)} style={styles.follow}>
-                <Text style={styles.live}>{item.name}</Text>
-                <Text style={typo.muted}>
+                <Text style={styles.shop} numberOfLines={1}>
+                  {item.name}
+                </Text>
+                <Text style={styles.quiet} numberOfLines={1}>
                   {item.type} · {when(item.dueAt)}
                   {item.overdue ? " · Overdue" : ""}
                 </Text>
@@ -403,23 +404,60 @@ export default function HomeScreen() {
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  cardTitle: { fontSize: 16, fontWeight: "800", color: colors.text },
-  live: { color: colors.text, fontWeight: "700", fontSize: 15 },
-  warn: { color: "#92400E", fontWeight: "700", lineHeight: 20 },
-  target: { fontSize: 22, fontWeight: "800", color: colors.text },
-  beatCard: { gap: 12, borderWidth: 1, borderColor: "#BFDBFE", backgroundColor: "#F8FBFF" },
+  flex: { flex: 1, gap: 2 },
+  row: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 10 },
+  kicker: { color: colors.muted, fontWeight: "500", fontSize: 12, letterSpacing: 0.3 },
+  cardTitle: { fontSize: 17, fontWeight: "500", color: colors.text, letterSpacing: -0.2 },
+  shop: { color: colors.text, fontWeight: "500", fontSize: 15 },
+  quiet: { color: colors.muted, fontSize: 13, fontWeight: "400", lineHeight: 18 },
+  warn: { color: "#92400E", fontWeight: "500", lineHeight: 18, fontSize: 13 },
+  fieldOn: { backgroundColor: colors.greenSoft, borderColor: "#86EFAC" },
   beatTop: { flexDirection: "row", alignItems: "center", gap: 12 },
-  beatKicker: { color: colors.blue, fontWeight: "800", fontSize: 11, letterSpacing: 0.5, textTransform: "uppercase" },
-  beatTerritory: { color: colors.ink, fontWeight: "600", fontSize: 13 },
-  progressBlock: { flexDirection: "row", alignItems: "center", gap: 14, marginBottom: 12 },
-  barBg: { height: 8, backgroundColor: "#E5E7EB", borderRadius: 8, overflow: "hidden" },
-  barFill: { height: 8, backgroundColor: colors.green },
+  next: { gap: 4, paddingTop: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
+  actions: { flexDirection: "row", gap: 8, marginTop: 6 },
+  tomorrow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    backgroundColor: colors.card,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: colors.line,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  metrics: { flexDirection: "row", gap: 8 },
+  metric: {
+    flex: 1,
+    backgroundColor: colors.card,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: colors.line,
+    paddingVertical: 12,
+    paddingHorizontal: 10,
+    gap: 2,
+  },
+  metricValue: { fontSize: 22, fontWeight: "500", color: colors.text, letterSpacing: -0.3 },
+  metricLabel: { color: colors.muted, fontSize: 12, fontWeight: "400" },
+  monthCard: { paddingVertical: 12 },
+  monthValue: { fontSize: 22, fontWeight: "500", color: colors.text, letterSpacing: -0.3 },
+  notice: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    backgroundColor: colors.amberSoft,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: "#F6C89A",
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  noticeText: { flex: 1, color: colors.text, fontSize: 14, fontWeight: "500" },
   stats: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: 8 },
-  follow: { paddingVertical: 6, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
-  link: { color: colors.blue, fontWeight: "800", fontSize: 13 },
+  follow: { paddingTop: 8, gap: 1, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
+  link: { color: colors.blue, fontWeight: "500", fontSize: 13 },
   offline: { backgroundColor: colors.amberSoft, borderRadius: 16, padding: 12, borderWidth: 1, borderColor: "#F59E0B" },
-  offlineText: { color: "#92400E", fontWeight: "700" },
+  offlineText: { color: "#92400E", fontWeight: "500" },
   headerRight: { flexDirection: "row", alignItems: "center", gap: 10 },
   bell: {
     width: 40,
