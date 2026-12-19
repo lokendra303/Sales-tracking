@@ -1,27 +1,12 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { PasswordField } from "../components/PasswordField";
-import { api } from "../lib/api";
+import { api, apiBlob } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { useNavLabel } from "../lib/nav-labels";
 import { roleLabel } from "../lib/roles";
 import { mobileDigits } from "../lib/phone";
-
-type Person = {
-  id: number;
-  name: string;
-  phone: string;
-  email: string | null;
-  employeeId: string | null;
-  designation: string | null;
-  city: string | null;
-  address: string | null;
-  joiningDate: string | null;
-  loginPassword?: string | null;
-  status: string;
-  roles: string[];
-  isOwner?: boolean;
-};
+import type { Person } from "./TeamPersonPage";
 
 type FormState = {
   name: string;
@@ -33,7 +18,6 @@ type FormState = {
   city: string;
   address: string;
   joiningDate: string;
-  status: "ACTIVE" | "DISABLED";
 };
 
 const emptyForm: FormState = {
@@ -46,37 +30,66 @@ const emptyForm: FormState = {
   city: "",
   address: "",
   joiningDate: "",
-  status: "ACTIVE",
 };
 
-function dayValue(iso: string | null) {
-  if (!iso) return "";
-  return iso.slice(0, 10);
+function RequestPhoto({ id, token }: { id: number; token: string }) {
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    apiBlob(`/users/profile-requests/${id}/photo`, token)
+      .then((url) => {
+        if (live) setSrc(url);
+      })
+      .catch(() => {
+        if (live) setSrc(null);
+      });
+    return () => {
+      live = false;
+    };
+  }, [id, token]);
+  if (!src) return null;
+  return <img src={src} alt="New profile photo" style={{ width: 56, height: 56, borderRadius: 28, objectFit: "cover" }} />;
 }
 
 export function TeamPage() {
-  const { accessToken, user } = useAuth();
+  const { accessToken } = useAuth();
   const title = useNavLabel("team");
   const [people, setPeople] = useState<Person[]>([]);
   const [form, setForm] = useState<FormState>(emptyForm);
-  const [editingId, setEditingId] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [issued, setIssued] = useState("");
   const [busy, setBusy] = useState(false);
   const [showMore, setShowMore] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
-  const iAmOwner = Boolean(user?.isOwner);
+  const [requests, setRequests] = useState<
+    { id: number; userName: string; name: string; phone: string; hasPhoto: boolean; hasPassword?: boolean }[]
+  >([]);
   const salesPeople = people.filter((person) => person.roles.includes("SALES_EXECUTIVE") && !person.roles.includes("MANAGER"));
-  const editingPerson = editingId ? salesPeople.find((p) => p.id === editingId) : null;
-  const canToggleStatus =
-    Boolean(editingPerson) &&
-    editingPerson!.id !== user?.id &&
-    !editingPerson!.isOwner &&
-    (iAmOwner || !editingPerson!.roles.includes("MANAGER"));
 
   async function load() {
     if (!accessToken) return;
     setPeople(await api<Person[]>("/users", { token: accessToken }));
+    setRequests(
+      await api<{ id: number; userName: string; name: string; phone: string; hasPhoto: boolean; hasPassword?: boolean }[]>(
+        "/users/profile-requests",
+        { token: accessToken },
+      ).catch(() => []),
+    );
+  }
+
+  async function decideProfile(id: number, decision: "APPROVED" | "REJECTED") {
+    if (!accessToken) return;
+    setError("");
+    try {
+      await api(`/users/profile-requests/${id}/decide`, {
+        method: "POST",
+        token: accessToken,
+        body: JSON.stringify({ decision }),
+      });
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not update the profile request.");
+    }
   }
 
   useEffect(() => {
@@ -87,28 +100,7 @@ export function TeamPage() {
     setForm((prev) => ({ ...prev, [key]: value }));
   }
 
-  function startEdit(person: Person) {
-    setFormOpen(true);
-    setEditingId(person.id);
-    setIssued("");
-    setError("");
-    setShowMore(Boolean(person.address || person.joiningDate));
-    setForm({
-      name: person.name,
-      phone: person.phone,
-      email: person.email ?? "",
-      password: person.loginPassword ?? "",
-      employeeId: person.employeeId ?? "",
-      designation: person.designation ?? "",
-      city: person.city ?? "",
-      address: person.address ?? "",
-      joiningDate: dayValue(person.joiningDate),
-      status: person.status === "DISABLED" ? "DISABLED" : "ACTIVE",
-    });
-  }
-
   function openAdd() {
-    setEditingId(null);
     setForm(emptyForm);
     setError("");
     setShowMore(false);
@@ -117,7 +109,6 @@ export function TeamPage() {
 
   function closeForm() {
     setFormOpen(false);
-    setEditingId(null);
     setForm(emptyForm);
     setError("");
     setShowMore(false);
@@ -128,53 +119,30 @@ export function TeamPage() {
     if (!accessToken) return;
     setError("");
     setIssued("");
-    if (form.password.trim() && form.password.trim().length < 6) {
+    if (form.password.trim().length < 6) {
       setError("Password must be at least 6 characters.");
       return;
     }
-    const nextPassword = form.password.trim();
-    const passwordChanged = nextPassword !== (editingPerson?.loginPassword ?? "").trim();
     setBusy(true);
     try {
-      if (editingId) {
-        await api(`/users/${editingId}`, {
-          method: "PUT",
-          token: accessToken,
-          body: JSON.stringify({
-            name: form.name,
-            phone: form.phone,
-            email: form.email,
-            employeeId: form.employeeId,
-            designation: form.designation,
-            city: form.city,
-            address: form.address || null,
-            joiningDate: form.joiningDate || null,
-            ...(canToggleStatus ? { status: form.status } : {}),
-            ...(passwordChanged && nextPassword ? { password: nextPassword } : {}),
-          }),
-        });
-        setIssued(passwordChanged && nextPassword ? `Details updated. Password is now ${nextPassword}.` : "Details updated.");
-        closeForm();
-      } else {
-        await api("/users", {
-          method: "POST",
-          token: accessToken,
-          body: JSON.stringify({
-            name: form.name,
-            phone: form.phone,
-            email: form.email,
-            password: form.password,
-            employeeId: form.employeeId,
-            designation: form.designation,
-            city: form.city,
-            address: form.address || undefined,
-            joiningDate: form.joiningDate || undefined,
-            role: "SALES_EXECUTIVE",
-          }),
-        });
-        setIssued(`Give this salesperson ${form.phone} / ${form.password}. They log in only on the SalesTrack phone app.`);
-        closeForm();
-      }
+      await api("/users", {
+        method: "POST",
+        token: accessToken,
+        body: JSON.stringify({
+          name: form.name,
+          phone: form.phone,
+          email: form.email,
+          password: form.password,
+          employeeId: form.employeeId,
+          designation: form.designation,
+          city: form.city,
+          address: form.address || undefined,
+          joiningDate: form.joiningDate || undefined,
+          role: "SALES_EXECUTIVE",
+        }),
+      });
+      setIssued(`Give this salesperson ${form.phone} / ${form.password}. They log in only on the SalesTrack phone app.`);
+      closeForm();
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save.");
@@ -192,6 +160,27 @@ export function TeamPage() {
         in with their mobile number and password.
       </p>
 
+      {requests.map((item) => (
+        <div className="card" key={item.id} style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center" }}>
+          <div>
+            <strong>{item.userName}</strong> asked to update their profile
+            <p className="muted" style={{ margin: "4px 0 0" }}>
+              {item.name} · {item.phone}
+              {item.hasPassword ? " · new password" : ""}
+            </p>
+            {item.hasPhoto && accessToken ? <RequestPhoto id={item.id} token={accessToken} /> : null}
+          </div>
+          <div className="toolbar">
+            <button className="btn green" type="button" onClick={() => decideProfile(item.id, "APPROVED")}>
+              Approve
+            </button>
+            <button className="btn" type="button" onClick={() => decideProfile(item.id, "REJECTED")}>
+              Reject
+            </button>
+          </div>
+        </div>
+      ))}
+
       {!formOpen ? (
         <div className="toolbar">
           <button className="btn green" type="button" onClick={openAdd}>
@@ -201,119 +190,75 @@ export function TeamPage() {
       ) : null}
 
       {formOpen ? (
-      <form className="card form wide form-compact" onSubmit={onSubmit}>
-        <div className="toolbar">
-          <h2 style={{ margin: 0 }}>{editingId ? "Edit salesperson" : "Add person"}</h2>
-          <button className="btn" type="button" onClick={closeForm}>
-            Close
-          </button>
-        </div>
-        <div className="grid-3">
-          <label>
-            Full name *
-            <input value={form.name} onChange={(e) => setField("name", e.target.value)} required />
-          </label>
-          <label>
-            Employee ID *
-            <input value={form.employeeId} onChange={(e) => setField("employeeId", e.target.value)} required />
-          </label>
-          <label>
-            Mobile *
-            <input
-              value={form.phone}
-              onChange={(e) => setField("phone", mobileDigits(e.target.value))}
-              inputMode="numeric"
-              autoComplete="tel"
-              required
-            />
-          </label>
-          <label>
-            Email *
-            <input
-              type="email"
-              value={form.email}
-              onChange={(e) => setField("email", e.target.value)}
-              autoComplete="email"
-              required
-            />
-          </label>
-          <label>
-            Designation *
-            <input value={form.designation} onChange={(e) => setField("designation", e.target.value)} required />
-          </label>
-          <label>
-            City *
-            <input value={form.city} onChange={(e) => setField("city", e.target.value)} required />
-          </label>
-          {editingId ? (
-            <>
-              {canToggleStatus ? (
-                <label>
-                  Status
-                  <select value={form.status} onChange={(e) => setField("status", e.target.value as FormState["status"])}>
-                    <option value="ACTIVE">Active</option>
-                    <option value="DISABLED">Off</option>
-                  </select>
-                </label>
-              ) : (
-                <label>
-                  Status
-                  <input
-                    value={
-                      editingPerson?.isOwner
-                        ? "Main manager (cannot turn off)"
-                        : form.status === "ACTIVE"
-                          ? "Active"
-                          : "Off"
-                    }
-                    disabled
-                  />
-                </label>
-              )}
-              <label>
-                Current password
-                <PasswordField
-                  value={form.password}
-                  onChange={(value) => setField("password", value)}
-                  placeholder=""
-                  autoComplete="off"
-                  startVisible
-                />
-              </label>
-            </>
-          ) : (
+        <form className="card form wide form-compact" onSubmit={onSubmit}>
+          <div className="toolbar">
+            <h2 style={{ margin: 0 }}>Add person</h2>
+            <button className="btn" type="button" onClick={closeForm}>
+              Close
+            </button>
+          </div>
+          <div className="grid-3">
+            <label>
+              Full name *
+              <input value={form.name} onChange={(e) => setField("name", e.target.value)} required />
+            </label>
+            <label>
+              Employee ID *
+              <input value={form.employeeId} onChange={(e) => setField("employeeId", e.target.value)} required />
+            </label>
+            <label>
+              Mobile *
+              <input
+                value={form.phone}
+                onChange={(e) => setField("phone", mobileDigits(e.target.value))}
+                inputMode="numeric"
+                autoComplete="tel"
+                required
+              />
+            </label>
+            <label>
+              Email *
+              <input type="email" value={form.email} onChange={(e) => setField("email", e.target.value)} autoComplete="email" required />
+            </label>
+            <label>
+              Designation *
+              <input value={form.designation} onChange={(e) => setField("designation", e.target.value)} required />
+            </label>
+            <label>
+              City *
+              <input value={form.city} onChange={(e) => setField("city", e.target.value)} required />
+            </label>
             <label>
               App password *
               <PasswordField value={form.password} onChange={(value) => setField("password", value)} required autoComplete="new-password" />
             </label>
-          )}
-        </div>
-
-        <button type="button" className="link more-toggle" onClick={() => setShowMore((value) => !value)}>
-          {showMore ? "Hide optional details" : "More details (joining date, address)"}
-        </button>
-        {showMore ? (
-          <div className="grid-3">
-            <label>
-              Joining date
-              <input type="date" value={form.joiningDate} onChange={(e) => setField("joiningDate", e.target.value)} />
-            </label>
-            <label style={{ gridColumn: "span 2" }}>
-              Address
-              <input value={form.address} onChange={(e) => setField("address", e.target.value)} />
-            </label>
           </div>
-        ) : null}
 
-        <div className="actions">
-          <button className="btn green" disabled={busy}>
-            {busy ? "Saving…" : editingId ? "Save changes" : "Add person"}
+          <button type="button" className="link more-toggle" onClick={() => setShowMore((value) => !value)}>
+            {showMore ? "Hide optional details" : "More details (joining date, address)"}
           </button>
-          <button type="button" className="btn" onClick={closeForm}>
-            Close
-          </button>
-        </div>
-      </form>
+          {showMore ? (
+            <div className="grid-3">
+              <label>
+                Joining date
+                <input type="date" value={form.joiningDate} onChange={(e) => setField("joiningDate", e.target.value)} />
+              </label>
+              <label style={{ gridColumn: "span 2" }}>
+                Address
+                <input value={form.address} onChange={(e) => setField("address", e.target.value)} />
+              </label>
+            </div>
+          ) : null}
+
+          <div className="actions">
+            <button className="btn green" disabled={busy}>
+              {busy ? "Saving…" : "Add person"}
+            </button>
+            <button type="button" className="btn" onClick={closeForm}>
+              Close
+            </button>
+          </div>
+        </form>
       ) : null}
       {error ? <p className="error">{error}</p> : null}
       {issued ? <p className="on">{issued}</p> : null}
@@ -327,7 +272,7 @@ export function TeamPage() {
               <th>Phone</th>
               <th>City</th>
               <th>Status</th>
-              <th></th>
+              <th>Action</th>
             </tr>
           </thead>
           <tbody>
@@ -342,9 +287,7 @@ export function TeamPage() {
                 <td>{item.city || "—"}</td>
                 <td className={item.status === "ACTIVE" ? "on" : "off"}>{item.status === "ACTIVE" ? "Active" : "Off"}</td>
                 <td>
-                  <button type="button" className="link" onClick={() => startEdit(item)}>
-                    Edit
-                  </button>
+                  <Link to={`/team/${item.id}`}>View</Link>
                   {" · "}
                   <Link to={`/leads?assigneeId=${item.id}`}>Leads</Link>
                   {" · "}

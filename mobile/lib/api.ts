@@ -29,6 +29,8 @@ export type ApiUser = {
   timezone: string;
   visitStartRadiusMeters?: number | null;
   visitFinishRadiusMeters?: number | null;
+  hasPhoto?: boolean;
+  updatedAt?: string | null;
 };
 
 export type TeamPerson = {
@@ -629,6 +631,18 @@ async function loadPhoto(path: string, name: string, token: string, fresh: boole
       return null;
     }
   }
+}
+
+export function loadProfilePhoto(token: string, version?: string | null, fresh = false) {
+  return loadPhoto("/auth/photo", `me-profile-${version || "0"}`, token, fresh);
+}
+
+export function loadPendingProfilePhoto(token: string, fresh = false) {
+  return loadPhoto("/auth/profile-request/photo", "me-profile-pending", token, fresh);
+}
+
+export function loadProfileRequestPhoto(id: number, token: string, fresh = false) {
+  return loadPhoto(`/users/profile-requests/${id}/photo`, `profile-request-${id}`, token, fresh);
 }
 
 export function loadVisitPhoto(visitId: number, token: string, version?: string | null, fresh = false) {

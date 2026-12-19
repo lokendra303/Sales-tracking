@@ -84,6 +84,38 @@ export const resetPasswordSchema = z
     path: ["confirmPassword"],
   });
 
+export const profileRequestSchema = z.object({
+  name: z.string().trim().min(2, "Enter your name."),
+  phone: mobileSchema,
+  email: z
+    .string()
+    .trim()
+    .optional()
+    .transform((value) => (value ? value : undefined))
+    .pipe(z.string().email("Enter a valid email address.").optional()),
+  designation: z.string().trim().max(80).optional(),
+  city: z.string().trim().max(80).optional(),
+  address: z.string().trim().max(500).optional(),
+  oldPassword: z.string().optional(),
+  newPassword: z
+    .string()
+    .optional()
+    .transform((value) => (value?.trim() ? value.trim() : undefined)),
+  confirmPassword: z.string().optional(),
+}).superRefine((value, ctx) => {
+  if (!value.newPassword && !value.oldPassword && !value.confirmPassword) return;
+  if (!value.oldPassword) ctx.addIssue({ code: "custom", path: ["oldPassword"], message: "Enter your current password." });
+  if (!value.newPassword || value.newPassword.length < 6) {
+    ctx.addIssue({ code: "custom", path: ["newPassword"], message: "New password must be at least 6 characters." });
+  }
+  if (value.newPassword !== value.confirmPassword) {
+    ctx.addIssue({ code: "custom", path: ["confirmPassword"], message: "New password and confirm password do not match." });
+  }
+  if (value.oldPassword && value.newPassword && value.oldPassword === value.newPassword) {
+    ctx.addIssue({ code: "custom", path: ["newPassword"], message: "New password must be different from the current password." });
+  }
+});
+
 export const updateProfileSchema = z.object({
   name: z.string().trim().min(2).optional(),
   phone: mobileSchema.optional(),

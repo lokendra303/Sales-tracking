@@ -1,10 +1,10 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { router, useFocusEffect, type Href } from "expo-router";
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Switch, Text, View } from "react-native";
+import { ActivityIndicator, Alert, Image, Pressable, StyleSheet, Switch, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { Avatar, Badge, Button, Card, EmptyState, Screen, ScreenHeader } from "@/components/ui";
 import { useAuth } from "@/lib/auth";
-import { api, type FieldTeammate } from "@/lib/api";
+import { api, loadProfileRequestPhoto, type FieldTeammate } from "@/lib/api";
 import { ageLabel, openCall, openNavigate } from "@/lib/format";
 import { isAdmin, isManager, roleLabel } from "@/lib/roles";
 import { colors, radius, shadow, typo } from "@/lib/theme";
@@ -21,6 +21,25 @@ type TeamUser = {
   isOwner?: boolean;
 };
 
+function RequestPhoto({ id, token }: { id: number; token: string }) {
+  const [uri, setUri] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    loadProfileRequestPhoto(id, token, true)
+      .then((next) => {
+        if (live) setUri(next);
+      })
+      .catch(() => {
+        if (live) setUri(null);
+      });
+    return () => {
+      live = false;
+    };
+  }, [id, token]);
+  if (!uri) return null;
+  return <Image source={{ uri }} style={styles.requestPhoto} accessibilityLabel="New profile photo" />;
+}
+
 export default function TeamScreen() {
   const { accessToken, user, refreshUser } = useAuth();
   const admin = isAdmin(user?.roles);
@@ -29,6 +48,7 @@ export default function TeamScreen() {
   const [field, setField] = useState<FieldTeammate[]>([]);
   const [loading, setLoading] = useState(true);
   const [savingLive, setSavingLive] = useState(false);
+  const [requests, setRequests] = useState<{ id: number; userName: string; name: string; phone: string; hasPhoto: boolean; hasPassword?: boolean }[]>([]);
   const liveOn = Boolean(user?.liveLocationEnabled);
 
   const loadField = useCallback(() => {
@@ -43,6 +63,13 @@ export default function TeamScreen() {
         .then(setUsers)
         .catch(() => undefined)
         .finally(() => setLoading(false));
+      if (manager) {
+        api<{ id: number; userName: string; name: string; phone: string; hasPhoto: boolean; hasPassword?: boolean }[]>("/users/profile-requests", {
+          token: accessToken,
+        })
+          .then(setRequests)
+          .catch(() => setRequests([]));
+      }
       loadField();
       const tick = manager ? setInterval(loadField, 20000) : null;
       return () => {
@@ -66,6 +93,20 @@ export default function TeamScreen() {
       Alert.alert("Could not update", err instanceof Error ? err.message : "Try again.");
     } finally {
       setSavingLive(false);
+    }
+  }
+
+  async function decide(id: number, decision: "APPROVED" | "REJECTED") {
+    if (!accessToken) return;
+    try {
+      await api(`/users/profile-requests/${id}/decide`, {
+        method: "POST",
+        token: accessToken,
+        body: JSON.stringify({ decision }),
+      });
+      setRequests((rows) => rows.filter((row) => row.id !== id));
+    } catch (err) {
+      Alert.alert("Could not update", err instanceof Error ? err.message : "Try again.");
     }
   }
 
@@ -140,6 +181,20 @@ export default function TeamScreen() {
           </View>
         </Card>
       ) : null}
+      {requests.map((item) => (
+        <Card key={item.id}>
+          <Text style={styles.name}>{item.userName} asked to update their profile</Text>
+          <Text style={typo.muted}>
+            {item.name} · {item.phone}
+            {item.hasPassword ? " · new password" : ""}
+          </Text>
+          {item.hasPhoto && accessToken ? <RequestPhoto id={item.id} token={accessToken} /> : null}
+          <View style={styles.requestActions}>
+            <Button title="Approve" tone="green" flex onPress={() => decide(item.id, "APPROVED")} />
+            <Button title="Reject" tone="red" flex onPress={() => decide(item.id, "REJECTED")} />
+          </View>
+        </Card>
+      ))}
       {manager && !admin ? (
         <>
           <Card>
@@ -323,6 +378,8 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: "#fff",
   },
+  requestActions: { flexDirection: "row", gap: 8, marginTop: 8 },
+  requestPhoto: { width: 72, height: 72, borderRadius: 36, marginTop: 8 },
   actions: {
     flexDirection: "row",
     gap: 8,

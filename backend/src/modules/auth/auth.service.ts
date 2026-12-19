@@ -49,6 +49,8 @@ async function publicUser(user: {
   address?: string | null;
   joiningDate?: Date | null;
   status: string;
+  photoPath?: string | null;
+  updatedAt?: Date;
   platformAdmin?: boolean;
   roles: { role: { code: RoleCode; name: string } }[];
   tenant: {
@@ -79,6 +81,8 @@ async function publicUser(user: {
     address: user.address ?? null,
     joiningDate: user.joiningDate ?? null,
     status: user.status,
+    hasPhoto: Boolean(user.photoPath),
+    updatedAt: user.updatedAt ?? null,
     roles,
     isOwner,
     tenant: {
@@ -296,11 +300,24 @@ export async function savePushToken(userId: number, token: string, deviceUid = "
   });
 }
 
+export async function checkOwnPassword(userId: number, password: string) {
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { passwordHash: true } });
+  if (!user) throw unauthorized();
+  if (!(await verifyPassword(password, user.passwordHash))) {
+    throw badRequest("Current password not matched.");
+  }
+  return { ok: true };
+}
+
 export async function changeOwnPassword(input: {
   userId: number;
   oldPassword: string;
   newPassword: string;
+  roles: RoleCode[];
 }) {
+  if (input.roles.includes("SALES_EXECUTIVE") && !input.roles.includes("MANAGER") && !input.roles.includes("ADMIN")) {
+    throw forbidden("Ask your manager to approve a password change.");
+  }
   const user = await prisma.user.findUnique({ where: { id: input.userId } });
   if (!user) throw unauthorized();
   if (!(await verifyPassword(input.oldPassword, user.passwordHash))) {

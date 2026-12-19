@@ -8,6 +8,7 @@ const LoginPage = lazy(() => import("./pages/LoginPage").then((m) => ({ default:
 const HomePage = lazy(() => import("./pages/HomePage").then((m) => ({ default: m.HomePage })));
 const ForgotPasswordPage = lazy(() => import("./pages/ForgotPasswordPage").then((m) => ({ default: m.ForgotPasswordPage })));
 const TeamPage = lazy(() => import("./pages/TeamPage").then((m) => ({ default: m.TeamPage })));
+const TeamPersonPage = lazy(() => import("./pages/TeamPersonPage").then((m) => ({ default: m.TeamPersonPage })));
 const SettingsPage = lazy(() => import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage })));
 const LeadsPage = lazy(() => import("./pages/LeadsPage").then((m) => ({ default: m.LeadsPage })));
 const LeadDetailPage = lazy(() => import("./pages/LeadDetailPage").then((m) => ({ default: m.LeadDetailPage })));
@@ -54,6 +55,7 @@ export function App() {
       <Route element={<AppLayout />}>
         <Route path="/" element={<HomePage />} />
         <Route path="/team" element={isManager(user.roles) ? <TeamPage /> : <Navigate to="/registrations" replace />} />
+        <Route path="/team/:id" element={isManager(user.roles) ? <TeamPersonPage /> : <Navigate to="/registrations" replace />} />
         <Route path="/beat" element={isManager(user.roles) ? <BeatPage /> : <Navigate to="/" replace />} />
         <Route path="/visit-plan" element={isManager(user.roles) ? <VisitPlanPage /> : <Navigate to="/" replace />} />
         <Route path="/leads" element={isManager(user.roles) ? <LeadsPage /> : <Navigate to="/" replace />} />

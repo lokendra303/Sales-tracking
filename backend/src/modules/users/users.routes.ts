@@ -5,6 +5,7 @@ import { asyncHandler } from "../../lib/asyncHandler.js";
 import { requireAuth, requireRole } from "../../middleware/auth.js";
 import { badRequest, forbidden, notFound } from "../../lib/errors.js";
 import { passwordRecord } from "../../lib/hash.js";
+import * as profileRequest from "../auth/profile-request.service.js";
 import { assertPhoneAvailable } from "../auth/auth.service.js";
 import { mobileSchema } from "../auth/auth.schema.js";
 import { RoleCode } from "@prisma/client";
@@ -50,6 +51,7 @@ function publicPerson(
     address: string | null;
     joiningDate: Date | null;
     loginPassword?: string | null;
+    photoPath?: string | null;
     status: string;
     roles: { role: { code: RoleCode } }[];
     teamMembers?: { team: { id: number; name: string } }[];
@@ -68,6 +70,7 @@ function publicPerson(
     address: user.address,
     joiningDate: user.joiningDate,
     loginPassword: user.loginPassword ?? null,
+    hasPhoto: Boolean(user.photoPath),
     status: user.status,
     roles,
     isOwner: ownerId != null && user.id === ownerId,
@@ -107,6 +110,51 @@ usersRouter.get(
       orderBy: { name: "asc" },
     });
     res.json({ success: true, data: users.map((row) => publicPerson(row, ownerId)) });
+  }),
+);
+
+usersRouter.get(
+  "/profile-requests",
+  asyncHandler(async (req, res) => {
+    const data = await profileRequest.listProfileRequests(req.auth!.tenantId, req.auth!.roles);
+    res.json({ success: true, data });
+  }),
+);
+
+usersRouter.get(
+  "/profile-requests/:id/photo",
+  asyncHandler(async (req, res) => {
+    const file = await profileRequest.requestPhotoPath(
+      req.auth!.tenantId,
+      req.auth!.roles,
+      Number(req.params.id),
+      req.auth!.userId,
+    );
+    res.sendFile(file);
+  }),
+);
+
+usersRouter.post(
+  "/profile-requests/:id/decide",
+  asyncHandler(async (req, res) => {
+    const decision = z.enum(["APPROVED", "REJECTED"]).parse(req.body?.decision);
+    const data = await profileRequest.decideProfileRequest(
+      req.auth!.tenantId,
+      req.auth!.userId,
+      req.auth!.roles,
+      Number(req.params.id),
+      decision,
+    );
+    res.json({ success: true, data });
+  }),
+);
+
+usersRouter.get(
+  "/:id/photo",
+  asyncHandler(async (req, res) => {
+    const user = await loadManaged(req.auth!.tenantId, req.auth!.roles, Number(req.params.id));
+    const file = await profileRequest.ownPhotoPath(user.id);
+    res.sendFile(file);
   }),
 );
 

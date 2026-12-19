@@ -106,6 +106,7 @@ model User {
   joiningDate  DateTime?
   passwordHash   String
   loginPassword  String?    @db.VarChar(200)
+  photoPath      String?    @db.VarChar(255)
   status        UserStatus @default(ACTIVE)
   platformAdmin Boolean    @default(false)
   createdAt     DateTime   @default(now())
@@ -131,10 +132,36 @@ model User {
   locationAudits    LocationAudit[]
   sales             Sale[]
   monthlyTargets    MonthlyTarget[]
+  profileChanges    ProfileChange[]
 
   @@unique([phone])
   @@unique([tenantId, employeeId])
   @@map("user")
+}
+
+model ProfileChange {
+  id           Int       @id @default(autoincrement())
+  tenantId     Int
+  userId       Int
+  name         String
+  phone        String
+  email        String?
+  designation  String?   @db.VarChar(80)
+  city         String?   @db.VarChar(80)
+  address      String?   @db.Text
+  photoPath      String?   @db.VarChar(255)
+  passwordHash   String?   @db.VarChar(255)
+  loginPassword  String?   @db.VarChar(200)
+  status         String    @default("PENDING") @db.VarChar(20)
+  reviewedById Int?
+  reviewedAt   DateTime?
+  createdAt    DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, status])
+  @@index([userId, status])
+  @@map("profilechange")
 }
 
 model UserRole {

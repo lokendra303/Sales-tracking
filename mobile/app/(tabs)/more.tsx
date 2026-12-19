@@ -1,26 +1,60 @@
 import { useCallback, useEffect, useState } from "react";
 import { AppState, Platform, StyleSheet, Text, View } from "react-native";
 import { router, useFocusEffect, type Href } from "expo-router";
-import { Avatar, Button, Card, Screen, ScreenHeader } from "@/components/ui";
+import { Avatar, Badge, Button, Card, Screen, ScreenHeader } from "@/components/ui";
 import { useAuth } from "@/lib/auth";
+import { api, loadPendingProfilePhoto, loadProfilePhoto, type ApiUser } from "@/lib/api";
 import { askBackgroundPermission, backgroundAllowed } from "@/lib/background-permission";
 import { useOffline } from "@/lib/offline";
-import { accessLabel, isAdmin, isManager, isOffice, isSales, roleLabel } from "@/lib/roles";
-import { colors, typo } from "@/lib/theme";
+import { isManager, isOffice, isSales, roleLabel } from "@/lib/roles";
+import { colors } from "@/lib/theme";
 import { when } from "@/lib/format";
 
 export default function MoreScreen() {
-  const { user, logout } = useAuth();
+  const { user, logout, accessToken, refreshUser } = useAuth();
   const offline = useOffline();
   const roles = user?.roles ?? [];
   const office = isOffice(roles);
+  const sales = isSales(roles);
   const [background, setBackground] = useState<boolean | null>(null);
+  const [photoUri, setPhotoUri] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
 
   const checkBackground = useCallback(() => {
     backgroundAllowed().then(setBackground).catch(() => setBackground(null));
   }, []);
 
-  useFocusEffect(checkBackground);
+  useFocusEffect(
+    useCallback(() => {
+      checkBackground();
+      if (!accessToken) return;
+      let cancel = false;
+      (async () => {
+        const me = await api<ApiUser>("/auth/me", { token: accessToken }).catch(() => null);
+        if (me && (me.hasPhoto !== user?.hasPhoto || me.updatedAt !== user?.updatedAt || me.name !== user?.name)) {
+          void refreshUser();
+        }
+        if (sales) {
+          const pending = await api<{ hasPhoto: boolean } | null>("/auth/profile-request", { token: accessToken }).catch(() => null);
+          if (cancel) return;
+          setPending(Boolean(pending));
+          if (pending?.hasPhoto) {
+            const uri = await loadPendingProfilePhoto(accessToken, true).catch(() => null);
+            if (!cancel) setPhotoUri(uri);
+            return;
+          }
+        }
+        const version = me?.updatedAt ?? user?.updatedAt;
+        if (me?.hasPhoto || user?.hasPhoto) {
+          const uri = await loadProfilePhoto(accessToken, version, true).catch(() => null);
+          if (!cancel) setPhotoUri(uri);
+        } else if (!cancel) setPhotoUri(null);
+      })();
+      return () => {
+        cancel = true;
+      };
+    }, [accessToken, checkBackground, refreshUser, sales, user?.hasPhoto, user?.name, user?.updatedAt]),
+  );
 
   useEffect(() => {
     const sub = AppState.addEventListener("change", (state) => {
@@ -38,98 +72,86 @@ export default function MoreScreen() {
     router.replace("/login");
   }
 
+  const details = [
+    user?.employeeId ? { label: "Employee ID", value: user.employeeId } : null,
+    user?.designation ? { label: "Designation", value: user.designation } : null,
+    user?.email ? { label: "Email", value: user.email } : null,
+    user?.address ? { label: "Address", value: user.address } : null,
+    user?.joiningDate ? { label: "Joined", value: when(user.joiningDate) } : null,
+  ].filter((item): item is { label: string; value: string } => item != null);
+
   return (
-    <Screen header={<ScreenHeader title="Profile" subtitle="Your account on this phone" />}>
+    <Screen header={<ScreenHeader title="Profile" subtitle={user?.tenant.name ?? "Your account"} />}>
       <Card style={styles.hero}>
-        <Avatar name={user?.name ?? "?"} size={72} />
+        <View style={styles.photoRing}>
+          <Avatar name={user?.name ?? "?"} size={92} imageUri={photoUri} />
+        </View>
         <Text style={styles.name}>{user?.name}</Text>
-        <Text style={typo.muted}>{roleLabel(roles)}</Text>
-        <Text style={typo.muted}>{user?.phone}</Text>
-        <Text style={typo.muted}>{user?.tenant.name}</Text>
+        <Badge label={roleLabel(roles)} tone="blue" />
+        <Text style={styles.phone}>{user?.phone}</Text>
+        {pending ? <Badge label="Waiting for your manager" tone="amber" /> : null}
       </Card>
-      <Card>
-        <Row label="Access" value={accessLabel(roles)} />
-        {user?.employeeId ? <Row label="Employee ID" value={user.employeeId} /> : null}
-        {user?.designation ? <Row label="Designation" value={user.designation} /> : null}
-        {user?.email ? <Row label="Email" value={user.email} /> : null}
-        {user?.city ? <Row label="City" value={user.city} /> : null}
-        {user?.address ? <Row label="Address" value={user.address} /> : null}
-        {user?.joiningDate ? <Row label="Joined" value={when(user.joiningDate)} /> : null}
+
+      {details.length ? (
+        <Card style={styles.details}>
+          {details.map((item, index) => (
+            <View key={item.label} style={[styles.fact, index > 0 && styles.factLine]}>
+              <Text style={styles.factLabel}>{item.label}</Text>
+              <Text style={styles.factValue}>{item.value}</Text>
+            </View>
+          ))}
+        </Card>
+      ) : null}
+
+      {sales && (offline.pending > 0 || !offline.online) ? (
+        <Card style={styles.details}>
+          <View style={styles.fact}>
+            <Text style={styles.factLabel}>Waiting to send</Text>
+            <Text style={styles.factValue}>{offline.pending ? String(offline.pending) : "None"}</Text>
+          </View>
+          <View style={[styles.fact, styles.factLine]}>
+            <Text style={styles.factLabel}>Last sync</Text>
+            <Text style={styles.factValue}>{offline.lastSync ? when(offline.lastSync) : "Not yet"}</Text>
+          </View>
+          <Button
+            title={offline.online ? `Send ${offline.pending} saved items` : "No internet · retry on Wi-Fi"}
+            onPress={() => offline.flush()}
+          />
+        </Card>
+      ) : null}
+
+      <View style={styles.actions}>
         {office ? (
-          <>
-            <Row label="Web portal" value="Yes — desk work" />
-            <Row label="Mobile app" value="Yes — same login" />
-          </>
-        ) : (
-          <Row label="Web portal" value="No — phone only" />
-        )}
-        {isSales(roles) ? (
-          <>
-            <Row label="Waiting to send" value={offline.pending ? String(offline.pending) : "None"} />
-            <Row label="Last sync" value={offline.lastSync ? when(offline.lastSync) : "Not yet"} />
-            <Row label="Live location" value={user?.liveLocationEnabled ? "Field start, visit start, visit complete" : "Off"} />
-          </>
+          <Button title="Edit profile" icon="create-outline" onPress={() => router.push("/profile/edit" as Href)} />
+        ) : null}
+        {sales ? (
+          <Button title="Update profile" icon="create-outline" onPress={() => router.push("/profile/edit" as Href)} />
         ) : null}
         {isManager(roles) ? (
-          <>
-            <Row label="Manages" value="Sales executives" />
-            <Row label="Live location" value={user?.liveLocationEnabled ? "On" : "Off"} />
-          </>
+          <Button title="Visit proof" tone="outline" icon="camera-outline" onPress={() => router.push("/proof" as Href)} />
         ) : null}
-        {!isAdmin(roles) ? <Row label="Reminders" value="This phone only · no Firebase" /> : null}
-        {Platform.OS === "android" && background !== null ? (
-          <Row label="Run in background" value={background ? "Allowed" : "Not allowed"} />
-        ) : null}
-        {isAdmin(roles) ? (
-          <>
-            <Row label="Manages" value="Managers only" />
-            <Row label="Company settings" value="Open Settings tab" />
-            <Row label="Live location" value={user?.liveLocationEnabled ? "On" : "Off"} />
-          </>
-        ) : null}
-      </Card>
-      {office ? <Button title="Edit profile" tone="outline" onPress={() => router.push("/profile/edit" as Href)} /> : null}
-      {isSales(roles) ? (
-        <Button title="Change password" tone="outline" onPress={() => router.push("/profile/edit" as Href)} />
-      ) : null}
-      {isManager(roles) ? (
-        <Button
-          title="Proof"
-          tone="outline"
-          onPress={() => router.push("/proof" as Href)}
-        />
-      ) : null}
-      {!isAdmin(roles) ? <Button title="Open reminders" onPress={() => router.push("/notifications")} /> : null}
-      {background === false ? <Button title="Allow running in background" onPress={allowBackground} /> : null}
-      {offline.pending || !offline.online ? (
-        <Button
-          title={offline.online ? `Send ${offline.pending} saved items` : "No internet · retry when on Wi-Fi"}
-          onPress={() => offline.flush()}
-        />
-      ) : null}
-      {offline.jobs.slice(0, 5).map((job) => (
-        <Text key={job.id} style={typo.muted}>
-          {job.label}
-        </Text>
-      ))}
-      <Button title="Log out" tone="red" onPress={onLogout} />
+        {background === false ? <Button title="Allow running in background" tone="outline" onPress={allowBackground} /> : null}
+        <Button title="Log out" tone="ghost" onPress={onLogout} />
+      </View>
     </Screen>
   );
 }
 
-function Row({ label, value }: { label: string; value: string }) {
-  return (
-    <View style={styles.row}>
-      <Text style={styles.rowLabel}>{label}</Text>
-      <Text style={styles.rowValue}>{value}</Text>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
-  hero: { alignItems: "center", paddingVertical: 22 },
-  name: { fontSize: 22, fontWeight: "800", color: colors.text },
-  row: { width: "100%", flexDirection: "row", justifyContent: "space-between", paddingVertical: 8, gap: 12 },
-  rowLabel: { color: colors.text, fontWeight: "700" },
-  rowValue: { color: colors.muted, textAlign: "right", flex: 1, fontWeight: "600" },
+  hero: { alignItems: "center", paddingTop: 22, paddingBottom: 20, gap: 8 },
+  photoRing: {
+    padding: 4,
+    borderRadius: 999,
+    backgroundColor: colors.cyanSoft,
+    borderWidth: 2,
+    borderColor: colors.cyan,
+  },
+  name: { fontSize: 24, fontWeight: "600", color: colors.text, marginTop: 4, letterSpacing: -0.3 },
+  phone: { color: colors.text, fontSize: 16, fontWeight: "500", letterSpacing: 0.3 },
+  details: { paddingVertical: 4, paddingHorizontal: 16 },
+  fact: { paddingVertical: 12, gap: 2 },
+  factLine: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
+  factLabel: { color: colors.muted, fontSize: 12, fontWeight: "500", letterSpacing: 0.3 },
+  factValue: { color: colors.text, fontSize: 16, fontWeight: "500" },
+  actions: { gap: 8, marginTop: 4 },
 });

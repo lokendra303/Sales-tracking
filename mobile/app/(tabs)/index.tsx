@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { router, useFocusEffect } from "expo-router";
@@ -8,8 +8,8 @@ import { Avatar, Badge, Button, Card, Screen, ScreenHeader, Stat } from "@/compo
 import { useAuth } from "@/lib/auth";
 import { useField } from "@/lib/field";
 import { useOffline } from "@/lib/offline";
-import { api, type BeatPlan, type BeatToday, type FollowUp } from "@/lib/api";
-import { ageLabel, money, openNavigate, tomorrowDay, when } from "@/lib/format";
+import { api, loadPendingProfilePhoto, loadProfilePhoto, type ApiUser, type BeatPlan, type BeatToday, type FollowUp } from "@/lib/api";
+import { ageLabel, money, tomorrowDay, when } from "@/lib/format";
 import { isAdmin, isManager, isOffice, isSales, roleLabel } from "@/lib/roles";
 import { colors, typo } from "@/lib/theme";
 
@@ -43,9 +43,37 @@ export default function HomeScreen() {
   const [overdue, setOverdue] = useState(0);
   const [upcoming, setUpcoming] = useState<FollowUp[]>([]);
   const [teamCount, setTeamCount] = useState(0);
-  const [nextStop, setNextStop] = useState<BeatToday["stops"][number] | null>(null);
   const [beatToday, setBeatToday] = useState<BeatToday | null>(null);
   const [tomorrow, setTomorrow] = useState<BeatPlan | null>(null);
+  const [photoUri, setPhotoUri] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!accessToken) {
+      setPhotoUri(null);
+      return;
+    }
+    let cancel = false;
+    (async () => {
+      if (isSales(user?.roles)) {
+        const pending = await api<{ hasPhoto: boolean } | null>("/auth/profile-request", { token: accessToken }).catch(() => null);
+        if (cancel) return;
+        if (pending?.hasPhoto) {
+          const uri = await loadPendingProfilePhoto(accessToken, true).catch(() => null);
+          if (!cancel) setPhotoUri(uri);
+          return;
+        }
+      }
+      const me = await api<ApiUser>("/auth/me", { token: accessToken }).catch(() => null);
+      if (cancel) return;
+      if (me?.hasPhoto) {
+        const uri = await loadProfilePhoto(accessToken, me.updatedAt, true).catch(() => null);
+        if (!cancel) setPhotoUri(uri);
+      } else setPhotoUri(null);
+    })();
+    return () => {
+      cancel = true;
+    };
+  }, [accessToken, user?.roles, user?.updatedAt]);
 
   useFocusEffect(
     useCallback(() => {
@@ -78,30 +106,7 @@ export default function HomeScreen() {
           .then(setTomorrow)
           .catch(() => undefined);
         api<BeatToday>("/beat/today", { token: accessToken })
-          .then((beat) => {
-            setBeatToday(beat);
-            if (beat.activeVisit) {
-              setNextStop({
-                id: beat.activeVisit.beatStopId,
-                sequence: 0,
-                leadId: beat.activeVisit.leadId,
-                customerId: beat.activeVisit.customerId,
-                name: beat.activeVisit.name,
-                phone: beat.activeVisit.phone,
-                address: beat.activeVisit.address,
-                city: beat.activeVisit.city,
-                placeLat: beat.activeVisit.placeLat,
-                placeLng: beat.activeVisit.placeLng,
-                visitId: beat.activeVisit.id,
-                visitStatus: beat.activeVisit.status,
-                visitOutcome: beat.activeVisit.outcome,
-              });
-              return;
-            }
-            setNextStop(
-              beat.stops.find((item) => item.visitOutcome === "LATER" || item.visitStatus !== "COMPLETED") ?? null,
-            );
-          })
+          .then(setBeatToday)
           .catch(() => undefined);
       }
       if (isOffice(roles)) {
@@ -125,7 +130,14 @@ export default function HomeScreen() {
                   <Ionicons name="notifications-outline" size={20} color={colors.text} />
                 </Pressable>
               ) : null}
-              <Avatar name={firstName} size={40} />
+              <Pressable
+                onPress={() => router.push("/(tabs)/more")}
+                accessibilityRole="button"
+                accessibilityLabel="Profile"
+                hitSlop={8}
+              >
+                <Avatar name={firstName} size={40} imageUri={photoUri} />
+              </Pressable>
             </View>
           }
         />
@@ -211,53 +223,7 @@ export default function HomeScreen() {
             />
           </Pressable>
           {beatToday.message ? <Text style={styles.quiet}>{beatToday.message}</Text> : null}
-          {nextStop ? (
-            <View style={styles.next}>
-              <Text style={styles.kicker}>{nextStop.visitStatus === "IN_PROGRESS" ? "In progress" : "Next shop"}</Text>
-              <Text style={styles.shop} numberOfLines={1}>
-                {nextStop.name}
-              </Text>
-              <Text style={styles.quiet} numberOfLines={1}>
-                {[nextStop.address, nextStop.city].filter(Boolean).join(", ") || "Open the beat to check in"}
-              </Text>
-              <View style={styles.actions}>
-                {nextStop.placeLat != null && nextStop.placeLng != null ? (
-                  <Button
-                    title="Map"
-                    tone="outline"
-                    flex
-                    icon="navigate-outline"
-                    onPress={() =>
-                      openNavigate(
-                        nextStop.placeLat,
-                        nextStop.placeLng,
-                        [nextStop.address, nextStop.city].filter(Boolean).join(", "),
-                      )
-                    }
-                  />
-                ) : null}
-                <Button
-                  title={nextStop.visitStatus === "IN_PROGRESS" ? "Continue" : "Check in"}
-                  tone="green"
-                  flex
-                  onPress={() =>
-                    nextStop.visitId
-                      ? router.push(`/visit/${nextStop.visitId}`)
-                      : router.push({
-                          pathname: "/visit/check-in",
-                          params: {
-                            leadId: nextStop.leadId ? String(nextStop.leadId) : undefined,
-                            customerId: nextStop.customerId ? String(nextStop.customerId) : undefined,
-                            beatStopId: nextStop.id ? String(nextStop.id) : undefined,
-                          },
-                        })
-                  }
-                />
-              </View>
-            </View>
-          ) : (
-            <Button title="Open today’s beat" tone="green" onPress={() => router.push("/visits")} />
-          )}
+          <Button title="Open today’s beat" tone="green" onPress={() => router.push("/visits")} />
         </Card>
       ) : null}
       {isSales(roles) && !beatToday ? (
@@ -413,7 +379,6 @@ const styles = StyleSheet.create({
   warn: { color: "#92400E", fontWeight: "500", lineHeight: 18, fontSize: 13 },
   fieldOn: { backgroundColor: colors.greenSoft, borderColor: "#86EFAC" },
   beatTop: { flexDirection: "row", alignItems: "center", gap: 12 },
-  next: { gap: 4, paddingTop: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
   actions: { flexDirection: "row", gap: 8, marginTop: 6 },
   tomorrow: {
     flexDirection: "row",

@@ -7,6 +7,7 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  Image,
   StyleSheet,
   Text,
   TextInput,
@@ -223,35 +224,53 @@ export function PasswordField({
   onChangeText,
   placeholder = "Password",
   startVisible = false,
+  reveal = true,
+  autoFill = true,
+  onFocus,
 }: {
   label?: string;
   value: string;
   onChangeText: (value: string) => void;
   placeholder?: string;
   startVisible?: boolean;
+  reveal?: boolean;
+  /** Saved passwords stay out of this box. The eye still shows what was typed. */
+  autoFill?: boolean;
+  onFocus?: () => void;
 }) {
-  const [show, setShow] = useState(startVisible);
+  const [show, setShow] = useState(startVisible && reveal);
+  const [locked, setLocked] = useState(!autoFill);
+  const unlock = () => {
+    setLocked(false);
+    onFocus?.();
+  };
   return (
     <Field
       label={label}
       value={value}
       onChangeText={onChangeText}
       placeholder={placeholder}
-      secureTextEntry={!show}
+      secureTextEntry={!reveal || !show}
       autoCapitalize="none"
       autoCorrect={false}
-      autoComplete="password"
-      textContentType="password"
+      autoComplete={autoFill ? "password" : "new-password"}
+      textContentType={autoFill ? "password" : "newPassword"}
+      importantForAutofill={autoFill ? "yes" : "noExcludeDescendants"}
+      readOnly={locked}
+      onPressIn={unlock}
+      onFocus={unlock}
       right={
-        <Pressable
-          style={styles.eye}
-          hitSlop={8}
-          onPress={() => setShow((on) => !on)}
-          accessibilityRole="button"
-          accessibilityLabel={show ? "Hide password" : "Show password"}
-        >
-          <Ionicons name={show ? "eye-off-outline" : "eye-outline"} size={22} color={colors.cyan} />
-        </Pressable>
+        reveal ? (
+          <Pressable
+            style={styles.eye}
+            hitSlop={8}
+            onPress={() => setShow((on) => !on)}
+            accessibilityRole="button"
+            accessibilityLabel={show ? "Hide password" : "Show password"}
+          >
+            <Ionicons name={show ? "eye-off-outline" : "eye-outline"} size={22} color={colors.cyan} />
+          </Pressable>
+        ) : null
       }
     />
   );
@@ -347,7 +366,20 @@ export function Badge({
   );
 }
 
-export function Avatar({ name, size = 44, tone = "blue" }: { name: string; size?: number; tone?: "blue" | "green" }) {
+export function Avatar({
+  name,
+  size = 44,
+  tone = "blue",
+  imageUri,
+}: {
+  name: string;
+  size?: number;
+  tone?: "blue" | "green";
+  imageUri?: string | null;
+}) {
+  if (imageUri) {
+    return <Image source={{ uri: imageUri }} style={{ width: size, height: size, borderRadius: size / 2 }} />;
+  }
   return (
     <View
       style={{
@@ -359,7 +391,7 @@ export function Avatar({ name, size = 44, tone = "blue" }: { name: string; size?
         justifyContent: "center",
       }}
     >
-      <Text style={{ color: "#fff", fontWeight: "800", fontSize: size * 0.38 }}>{(name || "?").slice(0, 1)}</Text>
+      <Text style={{ color: "#fff", fontWeight: "500", fontSize: size * 0.38 }}>{(name || "?").slice(0, 1)}</Text>
     </View>
   );
 }
